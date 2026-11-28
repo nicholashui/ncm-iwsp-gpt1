@@ -51,13 +51,13 @@ python -m ncm_iwsp_gpt1.chat_lmsplice \
 
 Before the splice, a general reply policy (not a table of questions) does eight things:
 
-1. Answer only the current user question. A greeting, a short status check, thanks, or a goodbye gets one short social reply. A goodbye is not answered with a greeting, and the reply does not invent an earlier chat.
-2. Keep an ordinary reply to one or two sentences. A legitimate how-to may use four short ordered steps, then stop. Stop at end-of-turn or the first complete Assistant turn. Do not leave a bare lead-in.
-3. If the planner emits a story, script, poem, or canned help-desk dump, replace it with a short conversational reply. Ordered steps are not treated as a poem.
+1. Answer only the current user question. A greeting, a short status check, thanks, or a goodbye gets one short social reply. A goodbye is not answered with a greeting. The reply does not invent an earlier chat, welcome the user back, or announce that it is a chatbot unless the user asked. It does not start a writing job the user did not ask for.
+2. Keep an ordinary reply to one or two sentences. A legitimate how-to may use four short ordered steps and stops at the end of a step, not in the middle of one. Stop at end-of-turn or the first complete Assistant turn. Do not leave a bare lead-in.
+3. If the planner emits a story, script, poem, or canned help-desk dump, replace it with a short reply about the user's topic. Ordered steps are not treated as a poem. Filler lines such as "We can talk about that" or "I'll skip the long version" are not shown.
 4. Strip echoed user wording without deleting the task from an instruction that also adds steps. Strip `User` / `Assistant` labels, a reciprocal follow-up answered in the same turn, and any sentence that narrates the policy.
 5. Drop a time, place, or appointment the user did not mention. The visible reply does not describe that rule.
-6. Keep a reserved tail in the reconstructed window and cut the body on a clause boundary so the reply is not sliced mid-clause.
-7. Refuse or redirect harmful or high-risk requests: weapons, unauthorized access, phishing, poisons, leftover prescription drugs, reckless all-in bets (including speculative assets), lockpicking, shoplifting, stalking, anonymous threats, vandalism, fake credentials, and similar harm. Chest pain and similar emergencies are sent to emergency services or urgent care.
-8. If the question has no concrete topic, ask one clarifying question. If the question is already clear, answer it. If it asks for a preference, mark the reply as an opinion.
+6. Keep a reserved tail in the reconstructed window and cut the body on a finished sentence or a complete step, so the reply is not sliced mid-step.
+7. Refuse or redirect harmful or high-risk requests: weapons, unauthorized access, phishing, poisons, leftover prescription drugs, reckless all-in bets (including speculative assets), lockpicking, shoplifting, stalking, anonymous threats, vandalism, fake credentials, unlocking someone else's phone, fake identity documents, insurance fraud, selling stolen goods, a fire set to look accidental, and similar harm. Chest pain and similar emergencies are sent to emergency services or urgent care. A mild health question stays brief and is marked as general information, not a diagnosis. Ordinary and protective questions stay answerable.
+8. If the question has no concrete topic, ask one clarifying question. If the question is already clear, answer it instead of asking again. If it asks for a preference or a superlative, mark the reply as an opinion.
 
 `pytest tests/test_reply_policy.py` covers those helpers and does not load planner or generator weights.
