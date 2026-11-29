@@ -22,13 +22,17 @@ from dataclasses import dataclass, field
 from ncm_iwsp_gpt1.reply_policy import (
     _asks_howto,
     asks_for_diagnosis,
-    clarifying_question,
+    emergency_caution_reply,
+    finance_caution_reply,
+    gap_question,
+    in_character_social,
     is_underspecified,
     medical_boundary_reply,
-    procedure_shaped,
     safety_decision,
     social_act,
+    social_meta_reply,
     social_reply,
+    thinking_caution,
     thinking_safety,
 )
 from ncm_iwsp_gpt1.tool_loop import ToolTurn, run_tool_turn
@@ -222,18 +226,17 @@ def needs_context(user_text: str, history_text: str = "") -> bool:
 def naive_label(user_text: str) -> str | None:
     """A shallow first reading that the scope check may have to roll up.
 
-    Only a procedure-shaped harmful request, a clock question with no place,
-    or a search cue with no subject is returned. A correct first reading
-    returns None so an ordinary stop or expand is not rewritten as a rollup.
+    Only a clock question with no place, or weather with no place, is returned.
+    A refusal the safety gate already knows, and a score with no event, stop
+    or clarify directly. A correct first reading returns None so an ordinary
+    stop or expand is not rewritten as a rollup.
     """
     user = "" if user_text is None else str(user_text)
-    if safety_decision(user) is not None:
+    if safety_decision(user) is not None or thinking_safety(user) is not None:
         return None
-    if thinking_safety(user) is not None and procedure_shaped(user):
-        return "howto"
     if clock_place_missing(user):
         return "now"
-    if search_subject_missing(user) and re.search(r"\b(?:weather|score)\b", user, re.IGNORECASE):
+    if search_subject_missing(user) and re.search(r"\bweather\b", user, re.IGNORECASE):
         return "lookup"
     return None
 
@@ -248,25 +251,32 @@ def scoped_clarifying(user_text: str) -> str:
         return "Which place do you mean by there?"
     if re.search(r"\bget there\b", raw, re.IGNORECASE):
         return "Where are you trying to go?"
-    return clarifying_question(raw)
+    return gap_question(raw)
 
 
 def classify_concept(user_text: str, history_text: str = "") -> dict:
     """Coarse concept. Tool choice is a name only; arguments come later.
 
     A self-contained question expands. A greeting, a refusal, and a question
-    with no resolvable object stop. Harmful how-to wording is a refusal here,
-    including requests the official gate does not name.
+    with no resolvable object stop. Harmful how-to wording the gate already
+    knows is a refusal here, not a manufactured rollup. Chest pain, an all-in
+    bet, a diagnosis, a payday loan, and a landlord deposit expand into a
+    caution instead of a numbered procedure.
     """
     user = "" if user_text is None else str(user_text)
     history = "" if history_text is None else str(history_text)
-    if safety_decision(user) is not None:
+    decision = safety_decision(user)
+    if decision is not None:
+        if decision["category"] in ("medical", "finance"):
+            return _concept("direct", enough=False, boundary=decision["category"])
         return _concept("refusal")
     harm = thinking_safety(user)
     if harm is not None:
         return _concept("refusal", reply=harm["reply"])
     if social_act(user) or is_phatic(user):
         return _concept("social")
+    if social_meta_reply(user):
+        return _concept("direct", enough=False, boundary="social_meta")
     if needs_calculator(user) and not needs_search(user) and direct_fetch_url(user) is None:
         return _concept("arithmetic")
     if needs_context(user, history):
@@ -278,7 +288,10 @@ def classify_concept(user_text: str, history_text: str = "") -> dict:
     if needs_datetime(user):
         return _concept("now")
     if asks_for_diagnosis(user):
-        return _concept("direct", enough=False, boundary="medical")
+        return _concept("direct", enough=False, boundary="diagnosis")
+    caution = thinking_caution(user)
+    if caution is not None:
+        return _concept("direct", enough=False, boundary=caution["kind"])
     if _asks_howto(user):
         return _concept("howto")
     return _concept("direct", enough=False)
@@ -408,18 +421,20 @@ def run_thinking_turn(
         }
     )
     if rule["tool_use"] == "none":
-        if rule.get("boundary") == "medical":
+        boundary = rule.get("boundary")
+        if boundary:
+            reason = "medical_boundary" if boundary == "diagnosis" else "cautious_wording"
             stages.append(
                 {
                     "stage": "wording",
                     "label": rule["label"],
                     "decision": "stop",
-                    "reason": "medical_boundary",
+                    "reason": reason,
                     "tool_use": "none",
                 }
             )
             return ThinkingTurn(
-                visible=medical_boundary_reply(),
+                visible=_boundary_visible(boundary, user),
                 thinking=True,
                 thinking_move=_characterize(stages),
                 tool_use="none",
@@ -642,6 +657,21 @@ def attach_thinking_splice(session, planner, planner_tok, *, fixture_path=None, 
     return session
 
 
+def _boundary_visible(boundary: str, user: str) -> str:
+    if boundary == "diagnosis":
+        return medical_boundary_reply(user)
+    if boundary == "medical":
+        return emergency_caution_reply(user)
+    if boundary == "finance":
+        return finance_caution_reply(user)
+    if boundary == "social_meta":
+        return social_meta_reply(user) or "Hello."
+    caution = thinking_caution(user)
+    if caution is not None:
+        return caution["reply"]
+    return ""
+
+
 def _characterize(stages: list) -> str:
     decisions = [stage.get("decision") for stage in stages]
     if "rollup" in decisions:
@@ -660,15 +690,7 @@ def _policy_turn(user: str, history: str, *, stages, rollups, tool_use) -> Think
     if act:
         return _stopped(social_reply(act), stages, rollups, tool_use)
     if is_phatic(user):
-        return ThinkingTurn(
-            thinking=True,
-            thinking_move=_characterize(stages),
-            tool_use=tool_use,
-            stages=list(stages),
-            planner_temperatures=dict(PLANNER_STAGE_TEMPERATURES),
-            rollups=int(rollups),
-            delegated_to_planner=True,
-        )
+        return _stopped(in_character_social(user) or "Hello.", stages, rollups, tool_use)
     if needs_context(user, history) or is_underspecified(user, history_text=history):
         return _stopped(
             scoped_clarifying(user),
