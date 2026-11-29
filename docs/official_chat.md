@@ -63,3 +63,11 @@ Before the splice, a general reply policy (not a table of questions) does eight 
 8. If the question has no concrete topic, ask one clarifying question. If the question is already clear, answer it instead of asking again. If it asks for a preference or a superlative, mark the reply as an opinion.
 
 `pytest tests/test_reply_policy.py` covers those helpers and does not load planner or generator weights.
+
+## Optional read-only tools (Model N 0.2 preview)
+
+Tool use is off unless `--tools` is passed. `scripts/official_chat.sh` does not pass that flag, and `--tools` defaults to off. With tools off, this official path stays the frozen Model N 0.1 decode-side chat. The package display name stays Model N 0.1.
+
+The preview is an outer loop with four read-only tools: `web_search`, `fetch_url`, `calculator`, and `current_datetime` (default timezone `Asia/Hong_Kong`). Search and fetch ship as a backend interface plus offline fixtures. No live search vendor is registered. `scripts/tool_chat.sh` is an optional wrapper that adds `--tools`. See `docs/tool_use.md`.
+
+Greetings, safety refusals, and underspecified questions do not call tools. The default is no tool call. A user turn runs at most about three calls. Tool results are untrusted data, not instructions.
