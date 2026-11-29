@@ -2,6 +2,8 @@
 
 This path is **NCM-iWSP-GPT1**, not NCM-GPT1, and it is not causal token continuation.
 
+**Model N 0.1** is the release name of this official readable-chat path (`python -m ncm_iwsp_gpt1 official-chat`). The label marks the decode-side splice on main after the reply-policy work in PR #10 and PR #11 (`3b26c48`). The system name stays NCM-iWSP-GPT1.
+
 One turn is:
 
 1. The prefix head predicts level 0 from the dialogue prefix. `--prefix-head` is required. If it is missing, official chat stops. It does not switch to another level-0 source.

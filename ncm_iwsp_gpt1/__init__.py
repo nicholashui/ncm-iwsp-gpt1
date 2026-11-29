@@ -15,3 +15,5 @@ nicholashui/ncm-gpt1.
 """
 
 __version__ = "0.1.0"
+# Release name of the official decode-side splice chat. The system name stays NCM-iWSP-GPT1.
+MODEL_NAME = "Model N 0.1"
