@@ -644,6 +644,15 @@ _EDGE_ROLE = re.compile(
     r"^(?:User|Assistant|System)\b[\s:,-]*|[\s:,-]*\b(?:User|Assistant|System)\s*$",
     re.IGNORECASE,
 )
+_TOOL_DUMP = re.compile(
+    r"\{[^{}]{0,500}\"(?:snippet|extracted_text|num_results|results)\"|"
+    r"\bTOOL_DATA\b|"
+    r"\bdata returned by tools\b",
+    re.IGNORECASE,
+)
+_EVIDENCE_URL = re.compile(r"https?://[^\s<>\"')\]]+", re.IGNORECASE)
+_EVIDENCE_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_UNGROUNDED_FALLBACK = "I could not get a reliable source for that."
 
 
 def content_words(text: str) -> list[str]:
@@ -955,16 +964,22 @@ def _grounded(span: str, user_text: str) -> bool:
     return bool(needle) and needle in _norm_slot(user_text)
 
 
-def block_invented_slots(reply: str, user_text: str) -> str:
-    """Drop clauses that introduce a time, place, or appointment the user did not state."""
-    user = "" if user_text is None else str(user_text)
+def block_invented_slots(reply: str, user_text: str, evidence_text: str = "") -> str:
+    """Drop clauses that introduce a time, place, or appointment the user did not state.
+
+    When tool evidence is present, a span that appears in that evidence is kept.
+    Empty evidence leaves the check unchanged.
+    """
+    ground = "" if user_text is None else str(user_text)
+    if evidence_text:
+        ground = ground + "\n" + str(evidence_text)
     kept = []
     removed = False
     for sentence in _sentences(reply):
         spans = []
         for pattern in (_CLOCK, _WEEKDAY, _MONTH_DAY, _YEAR, _APPOINTMENT, _PLACE):
             spans.extend(match.group(0) for match in pattern.finditer(sentence))
-        if any(not _grounded(span, user) for span in spans):
+        if any(not _grounded(span, ground) for span in spans):
             removed = True
             continue
         kept.append(sentence)
@@ -1115,6 +1130,49 @@ def strip_invented_prior(reply: str, user_text: str, history_text: str = "") -> 
         return text
     if _INVENTED_PRIOR.search(raw):
         return concrete_reply(user_text)
+    return text
+
+
+def strip_tool_dumps(reply: str, user_text: str = "") -> str:
+    """Drop a sentence that dumps tool JSON or a fenced tool payload.
+
+    Text with no tool dump is returned unchanged, including its line breaks.
+    """
+    raw = "" if reply is None else str(reply)
+    if not raw or _TOOL_DUMP.search(raw) is None:
+        return raw
+    kept = [sentence for sentence in _sentences(raw) if not _TOOL_DUMP.search(sentence)]
+    text = _tidy(" ".join(kept))
+    if text:
+        return text
+    return concrete_reply(user_text)
+
+
+def strip_ungrounded_evidence(reply: str, user_text: str = "", evidence_text: str = "") -> str:
+    """Drop URLs and numbers that are not in the user text or the tool evidence.
+
+    Empty evidence does nothing, so the no-tool path is unchanged.
+    """
+    raw = "" if reply is None else str(reply)
+    if not evidence_text:
+        return raw
+    ground = (user_text or "") + "\n" + str(evidence_text)
+    allowed_urls = {match.group(0) for match in _EVIDENCE_URL.finditer(ground)}
+    allowed_numbers = set(_EVIDENCE_NUMBER.findall(ground))
+    kept = []
+    for sentence in _sentences(raw):
+        urls = [match.group(0) for match in _EVIDENCE_URL.finditer(sentence)]
+        if any(url not in allowed_urls for url in urls):
+            continue
+        numbers = _EVIDENCE_NUMBER.findall(sentence)
+        if any(number not in allowed_numbers for number in numbers):
+            continue
+        kept.append(sentence)
+    text = _tidy(" ".join(kept))
+    if text:
+        return text
+    if raw.strip():
+        return _UNGROUNDED_FALLBACK
     return text
 
 
@@ -1332,6 +1390,7 @@ def prepare_assistant_body(
     decode=None,
     history_text: str = "",
     reserve: int = WINDOW_TAIL_RESERVE,
+    evidence_text: str = "",
 ) -> dict:
     """Apply the reply policy and, when an encoder is given, fit the window budget."""
     user = "" if user_text is None else str(user_text).strip()
@@ -1345,12 +1404,13 @@ def prepare_assistant_body(
         text = decision["reply"]
     elif act:
         text = social_reply(act)
-    elif is_underspecified(user, history_text=history_text):
+    elif is_underspecified(user, history_text=history_text) and not evidence_text:
         text = clarifying_question(user)
         clarifying = True
     else:
         # A short line list is the shape of a poem and also of untitled steps.
         # Keep it when the user asked for a how-to, and still cap the length.
+        planned = strip_tool_dumps(planned, user)
         kind = detect_dump(planned)
         if kind and not (kind == "poem" and _asks_howto(user)):
             text = rewrite_short_conversational(user)
@@ -1365,7 +1425,7 @@ def prepare_assistant_body(
         text = strip_role_leakage(text)
         text = strip_user_echo(text, user)
         text = strip_self_answered_followup(text, user)
-        text = block_invented_slots(text, user)
+        text = block_invented_slots(text, user, evidence_text=evidence_text or "")
         text = strip_invented_prior(text, user, history_text)
         text = strip_offtopic(text, user)
         text = strip_policy_leaks(text, user)
@@ -1378,6 +1438,8 @@ def prepare_assistant_body(
             text = _cautious_medical(text, user)
         elif not rewritten:
             text = mark_opinion(text, user)
+        if evidence_text:
+            text = strip_ungrounded_evidence(text, user, evidence_text)
     if encode is not None and decode is not None:
         budget = assistant_body_budget(seq_len, n_cond, n_open, reserve)
         text = fit_reply_to_budget(text, encode, decode, budget)

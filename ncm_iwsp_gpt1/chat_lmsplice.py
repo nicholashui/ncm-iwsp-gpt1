@@ -196,6 +196,16 @@ def add_parser_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="required. Keep dialogue mode and slice the Assistant span.",
     )
+    parser.add_argument(
+        "--tools",
+        action="store_true",
+        help="optional read-only tool loop; default is off",
+    )
+    parser.add_argument(
+        "--tool-fixtures",
+        default=None,
+        help="local JSON file of offline tool fixtures; no network",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -269,7 +279,17 @@ def execute(args) -> int:
         prefix_head_path=args.prefix_head,
         dialogue=True,
     )
-    attach_decode_splice(session, planner, planner_tok)
+    if bool(getattr(args, "tools", False)):
+        from ncm_iwsp_gpt1.tool_loop import attach_tool_splice
+
+        attach_tool_splice(
+            session,
+            planner,
+            planner_tok,
+            fixture_path=getattr(args, "tool_fixtures", None),
+        )
+    else:
+        attach_decode_splice(session, planner, planner_tok)
     print(
         "SPLICE_HOOK=decode-side-instruct attached=%s" % bool(getattr(session, "splice_attached", False)),
         file=sys.stderr,
