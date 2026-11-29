@@ -225,6 +225,34 @@ class MultiscaleResidualQuantizer(nn.Module):
         return reconstructed
 
     @torch.no_grad()
+    def idx_to_z_q_upto(self, indices, n_levels: int):
+        """Sum the first ``n_levels`` residuals into a full-length latent.
+
+        ``n_levels`` includes level 0, the coarsest concept. The result has
+        the finest length, so a later decoder can read it. Codebook weights
+        are not changed. ``n_levels == K`` matches ``idx_to_z_q``.
+        """
+        count = int(n_levels)
+        if count < 1 or count > len(self.levels):
+            raise ValueError(
+                "n_levels must be from 1 through %d (level 0 is the coarsest)"
+                % len(self.levels)
+            )
+        reconstructed = torch.zeros(
+            indices.shape[0], self.levels[-1], self.embed_dim, device=indices.device
+        )
+        offset = 0
+        last = len(self.levels) - 1
+        for level_idx, level in enumerate(self.levels[:count]):
+            chosen = self.embeddings[level_idx](indices[:, offset : offset + level])
+            if level_idx != last:
+                chosen = self._up_to_full(chosen, level_idx, self.levels[-1])
+            chosen = self._apply_quant_resi(chosen, level_idx)
+            reconstructed = reconstructed + chosen
+            offset += level
+        return reconstructed
+
+    @torch.no_grad()
     def idx_to_ncm_input(self, indices):
         """Latents the generator reads: each coarser residual, upsampled, then area-pooled to the next level."""
         running = torch.zeros(indices.shape[0], self.levels[-1], self.embed_dim, device=indices.device)

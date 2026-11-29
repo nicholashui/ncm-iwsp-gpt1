@@ -71,3 +71,13 @@ Tool use is off unless `--tools` is passed. `scripts/official_chat.sh` does not 
 The preview is an outer loop with four read-only tools: `web_search`, `fetch_url`, `calculator`, and `current_datetime` (default timezone `Asia/Hong_Kong`). Search and fetch ship as a backend interface plus offline fixtures. No live search vendor is registered. `scripts/tool_chat.sh` is an optional wrapper that adds `--tools`. See `docs/tool_use.md`.
 
 Greetings, safety refusals, and underspecified questions do not call tools. The default is no tool call. A user turn runs at most about three calls. Tool results are untrusted data, not instructions.
+
+## Optional thinking (Model N 0.2 preview)
+
+Thinking is off unless `--thinking` is passed. `scripts/official_chat.sh` does not pass that flag. With thinking off, sampling stays the scalar `--temperature` (0 in the official wrapper), which is argmax at every residual level. The package display name stays Model N 0.1.
+
+Level 0 is the coarsest concept (one cell), not the bottom. The finest residual is the last level (512 cells on the official window, not 529). An example schedule, used only when thinking is on, tightens the coarse end (0.2) and loosens the fine end (0.75). Those numbers are an example, not a new official default.
+
+Thinking then runs three semantic stages — concept, structure, and wording — not one written stage per VQ level. The concept stage stops when a greeting, refusal, or clarification is enough, and it decides whether one of the existing read-only tools is needed. The structure stage forms the query, URL, expression, or timezone. The wording stage synthesizes. A wrong concept rolls up instead of adding detail under that concept. The frozen planner call stays greedy at temperature 0. Stage temperatures are recorded separately from the VQ table. Traces are not written into residual codes and are not shown in the reply.
+
+`scripts/thinking_chat.sh` is an optional wrapper that adds `--thinking`. It reuses the tool loop from `docs/tool_use.md`. Search and fetch stay on fixtures unless a backend is injected. No live search vendor is registered. See `docs/thinking.md`.

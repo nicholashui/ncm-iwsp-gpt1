@@ -15,6 +15,7 @@ from torch.utils.checkpoint import checkpoint
 
 from ncm_iwsp_gpt1.models.layers import GeneratorBlock, LayerNorm, init_output_projections, precompute_rope_cos_sin
 from ncm_iwsp_gpt1.prefix_protocol import normalize_prefix_source
+from ncm_iwsp_gpt1.thinking_schedule import residual_temperatures
 
 
 def _run_block(hidden, block, attn_mask, rope, segments):
@@ -180,8 +181,29 @@ class NextConceptGenerator(nn.Module):
         return draw.view(logits.shape[:-1])
 
     @torch.no_grad()
-    def generate(self, level0_idx, prefix_tokens, temperature=0.0, top_k=0, top_p=1.0):
-        """Sample levels 1..K-1 conditioned on a provided level-0 code."""
+    def generate(
+        self,
+        level0_idx,
+        prefix_tokens,
+        temperature=0.0,
+        top_k=0,
+        top_p=1.0,
+        level_temperatures=None,
+        sketches=None,
+    ):
+        """Sample levels 1..K-1 conditioned on a provided level-0 code.
+
+        ``level_temperatures`` is optional. ``None`` broadcasts ``temperature``
+        to every residual level, which is the previous behavior. A table of
+        length K includes level 0 at index 0 (the coarsest concept); this
+        method uses the rest. A table of length K-1 is levels 1..K-1 only.
+        ``predict_level0`` stays false: level 0 is not sampled here.
+
+        ``sketches``, when a list, receives a detached full-length latent
+        after each level is added, including the finest code. Official chat
+        leaves it unset, so that extra snapshot is not built.
+        """
+        temperatures = residual_temperatures(len(self.levels), temperature, level_temperatures)
         vqvae = self._vqvae[0]
         vq = vqvae.vq
         batch = prefix_tokens.shape[0]
@@ -199,10 +221,25 @@ class NextConceptGenerator(nn.Module):
         for level_idx in range(len(self.levels) - 1):
             level_codes = vq.embeddings[level_idx](idx_next)
             running, pooled = vq.get_next_autoregressive_input(level_idx, running, level_codes)
+            if sketches is not None:
+                sketches.append(self._sketch(level_idx, running))
             length = self.levels[level_idx + 1]
             target = self.transformer.wte(pooled) + level_pos[:, cursor : cursor + length, :]
             logits = self._decode_level_logits(target, prefix_emb, level_idx)
-            idx_next = self._sample(logits, temperature, top_k, top_p)
+            idx_next = self._sample(logits, temperatures[level_idx], top_k, top_p)
             generated.append(idx_next)
             cursor += length
+        if sketches is not None:
+            last_idx = len(self.levels) - 1
+            last_codes = vq.embeddings[last_idx](idx_next)
+            full_running, _pooled = vq.get_next_autoregressive_input(last_idx, running, last_codes)
+            sketches.append(self._sketch(last_idx, full_running))
         return torch.cat(generated, dim=1)
+
+    def _sketch(self, level_idx, running):
+        """One coarse-to-fine snapshot. ``level`` 0 is the coarsest concept."""
+        return {
+            "level": int(level_idx),
+            "cells": int(self.levels[level_idx]),
+            "running": running.detach().clone(),
+        }

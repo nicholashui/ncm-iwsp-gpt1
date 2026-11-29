@@ -425,8 +425,13 @@ def plan_post_prefix_tokens(
     tool_evidence=None,
     composed_body=None,
     evidence_text=None,
+    planner_temperature=None,
 ):
-    """Greedy temperature-0 continuation from a frozen instruction-tuned LM."""
+    """Greedy temperature-0 continuation from a frozen instruction-tuned LM.
+
+    ``planner_temperature`` defaults to 0 (argmax). It is separate from any
+    residual VQ temperature table. The official path does not set it.
+    """
     if pretok is None:
         raise ValueError("pretok is required so the plan can use the official tokenizer")
     if planner is None:
@@ -471,6 +476,7 @@ def plan_post_prefix_tokens(
             pad_id,
             user_text=user_text,
             tool_evidence=tool_evidence,
+            planner_temperature=planner_temperature,
         )
     prepared = prepare_assistant_body(
         user_text,
@@ -498,6 +504,17 @@ def plan_post_prefix_tokens(
     )
 
 
+def _draw_planner_id(last, temperature):
+    """One planner token. Temperature <= 0 is argmax, matching the official path."""
+    import torch
+
+    if temperature is None or float(temperature) <= 0:
+        return int(last[0].argmax().item())
+    flat = last / float(temperature)
+    draw = torch.multinomial(torch.softmax(flat, dim=-1), num_samples=1)
+    return int(draw[0].item())
+
+
 def _generate_planned_text(
     messages,
     planner_tok,
@@ -509,8 +526,9 @@ def _generate_planned_text(
     pad_id,
     user_text="",
     tool_evidence=None,
+    planner_temperature=None,
 ):
-    """Greedy planner continuation. The caller applies reply policy to the text."""
+    """Planner continuation. Temperature <= 0 is argmax, the official path."""
     import torch
 
     messages = planner_messages(messages, tool_evidence)
@@ -557,7 +575,7 @@ def _generate_planned_text(
             for tid in banned:
                 if 0 <= int(tid) < vocab:
                     last[0, int(tid)] = float("-1e9")
-            raw_id = int(last[0].argmax().item())
+            raw_id = _draw_planner_id(last, planner_temperature)
             if raw_id in stop_ids:
                 break
             if _ngram_repeat_token(planned, raw_id, NO_REPEAT_NGRAM):

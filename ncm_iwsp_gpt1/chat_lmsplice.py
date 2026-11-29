@@ -29,7 +29,8 @@ the Assistant body. The official reply slice then keeps the Assistant span.
 
 Dialogue mode and --prefix-head are required. Temperature 0 is argmax.
 This command stops if the prefix head is missing. It does not switch to
-another level-0 source.
+another level-0 source. Level 0 is the coarsest concept, not the bottom
+residual. --thinking is optional and off by default.
 
 The planner is TinyLlama/TinyLlama-1.1B-Chat-v1.0 (Apache-2.0). Download
 it separately. Its weights are not part of this repository.
@@ -206,6 +207,30 @@ def add_parser_arguments(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="local JSON file of offline tool fixtures; no network",
     )
+    parser.add_argument(
+        "--thinking",
+        action="store_true",
+        help=(
+            "optional hierarchical thinking; default is off. "
+            "Level 0 is the coarsest concept, not the bottom residual."
+        ),
+    )
+    parser.add_argument(
+        "--level-temperatures",
+        default=None,
+        help=(
+            "comma-separated temperatures of length K, including level 0. "
+            "Level 0 is the coarsest concept. 0 is argmax."
+        ),
+    )
+    parser.add_argument(
+        "--thinking-schedule",
+        default=None,
+        help=(
+            "YAML temperature schedule. Level 0 is the coarsest concept. "
+            "Official chat does not load one unless this flag or --thinking is set."
+        ),
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -267,6 +292,19 @@ def execute(args) -> int:
 
     planner, planner_tok = load_planner(planner_dir, device=str(args.planner_device))
     cfg = load_config(args.config)
+    from ncm_iwsp_gpt1.thinking_schedule import ScheduleError, parse_level_temperatures
+
+    try:
+        level_temperatures = parse_level_temperatures(
+            getattr(args, "level_temperatures", None),
+            len(cfg["tokenizer"]["levels"]),
+            scalar=float(args.temperature),
+            schedule_path=getattr(args, "thinking_schedule", None),
+            thinking=bool(getattr(args, "thinking", False)),
+        )
+    except ScheduleError as exc:
+        print("FAIL %s" % exc, file=sys.stderr, flush=True)
+        return 2
     session = open_session(
         cfg,
         device=args.device,
@@ -278,8 +316,19 @@ def execute(args) -> int:
         finetune_path=args.finetune,
         prefix_head_path=args.prefix_head,
         dialogue=True,
+        level_temperatures=level_temperatures,
+        thinking=bool(getattr(args, "thinking", False)),
     )
-    if bool(getattr(args, "tools", False)):
+    if bool(getattr(args, "thinking", False)):
+        from ncm_iwsp_gpt1.thinking_loop import attach_thinking_splice
+
+        attach_thinking_splice(
+            session,
+            planner,
+            planner_tok,
+            fixture_path=getattr(args, "tool_fixtures", None),
+        )
+    elif bool(getattr(args, "tools", False)):
         from ncm_iwsp_gpt1.tool_loop import attach_tool_splice
 
         attach_tool_splice(
