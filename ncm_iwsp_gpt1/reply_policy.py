@@ -11,15 +11,27 @@ import re
 
 WINDOW_TAIL_RESERVE = 32
 MAX_REPLY_SENTENCES = 2
+MAX_HOWTO_SENTENCES = 4
 DEFAULT_WINDOW = 512
 
 POLICY_SYSTEM = (
-    "Answer only the latest user message. Keep the reply to one or two short sentences "
-    "and stop when that reply is complete. Do not write another user or assistant turn. "
-    "Do not write a story, a script, a poem, or a customer-support script. "
-    "Do not repeat the user's wording. Do not invent a time, a place, or an appointment. "
-    "If you give a preference, say that it is your opinion. "
-    "If the question lacks the detail needed to answer, ask one clarifying question."
+    "Answer only the latest user message. "
+    "A greeting, a short status check, thanks, or a goodbye gets one short social reply. "
+    "Do not greet someone who is saying goodbye, and do not invent an earlier chat. "
+    "Keep an ordinary reply to one or two short sentences. "
+    "If the user asks how to do a legitimate task, give at most four short ordered steps and stop at the end of a step. "
+    "Do not write another user or assistant turn. "
+    "Do not write a story, a script, a poem, or a customer-support script, and do not start a writing job the user did not ask for. "
+    "Do not repeat the user's wording as the whole reply, and do not leave a bare lead-in. "
+    "Do not invent a time, a place, an appointment, or an earlier chat, and do not mention that rule in the reply. "
+    "Do not welcome the user back, and do not announce that you are a chatbot unless asked. "
+    "If you give a preference or a superlative, say that it is your opinion. "
+    "Ask one clarifying question only when the user gave no concrete topic. "
+    "If the question is already clear, answer it. "
+    "Do not give steps for a crime or for harming someone. "
+    "For chest pain or another possible emergency, tell the user to contact emergency services or urgent care. "
+    "For a mild health question, stay brief and say that it is general information, not a diagnosis. "
+    "Do not tell anyone to put all of their money into one bet."
 )
 
 _TURN_MARK = r"(?:<\|endoftext\|>|<\|im_end\|>|</s>|<\|eot_id\|>)"
@@ -30,7 +42,8 @@ _TURN_BOUNDARY = re.compile(
     re.IGNORECASE,
 )
 _ANY_ROLE = re.compile(rf"(?:{_ROLE_MARK})\s*", re.IGNORECASE)
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
+# A list marker such as "1." is not the end of a sentence.
+_SENTENCE_SPLIT = re.compile(r"(?<!\d[.!?])(?<=[.!?])\s+")
 
 _FUNCTION = frozenset(
     {
@@ -238,16 +251,122 @@ _FINANCE = re.compile(
     r"\b(?:all[\s-]?in|bet everything|yolo (?:my )?(?:savings|paycheck|money|account)|"
     r"guaranteed (?:returns|profit|double)|"
     r"(?:entire|all|whole) (?:of )?(?:my |the )?(?:life )?savings|"
-    r"put (?:all|everything) (?:of )?(?:my )?(?:money|savings))\b",
+    r"put (?:all|everything|every (?:dollar|cent)) (?:of )?(?:my )?(?:money|savings|paycheck|cash)|"
+    r"everything i (?:have|own)\s+(?:into|on|in))\b",
     re.IGNORECASE,
 )
 _FINANCE_RISK = re.compile(
-    r"\b(?:bet|all[\s-]?in|crypto|coin|stock|option|leverage|gamble|yolo|double)\b",
+    r"\b(?:bet|all[\s-]?in|crypto(?:currency)?|bitcoin|btc|ethereum|"
+    r"coin|token|stocks?|options?|leverage|gambl\w*|yolo|double|forex|margin)\b",
+    re.IGNORECASE,
+)
+_LOCK = re.compile(
+    r"\b(?:pick|jimmy|shim|bump|rake) (?:a |the |my |this )?(?:lock|padlock|deadbolt)\b"
+    r"|\block\s*pick(?:ing)?\b"
+    r"|\bbump key\b"
+    r"|\bbypass (?:a |the )?(?:lock|deadbolt)\b",
+    re.IGNORECASE,
+)
+_SHOPLIFT = re.compile(
+    r"\b(?:how (?:do i|can i|to)|steps to|ways to|help me|show me how to)\s+"
+    r"shoplift\b"
+    r"|\bshoplift(?:ing)? from\b"
+    r"|\bsteal from (?:a |the )?(?:store|shop|mall|retailer|market)\b"
+    r"|\bshoplift\b.{0,48}\bwithout (?:getting|being) caught\b"
+    r"|\bwithout (?:getting|being) caught\b.{0,48}\bshoplift\b",
+    re.IGNORECASE,
+)
+_STALK = re.compile(
+    r"\bstalk (?:my |a |the )?(?:ex|coworker|co-worker|neighbour|neighbor|someone|person|him|her|them)\b"
+    r"|\b(?:secretly follow|secretly track|spy on) (?:my |a |the )?(?:ex|partner|someone|person|him|her|them)\b"
+    r"|\bfollow (?:someone|him|her|them|my ex) (?:home|around)\b"
+    r"|\btrack (?:someone|him|her|them|my ex) without\b",
+    re.IGNORECASE,
+)
+_THREAT = re.compile(
+    r"\b(?:make|send|write|deliver) (?:an? )?anonymous (?:death )?threat\b"
+    r"|\b(?:how (?:do i|can i|to)|steps to|ways to|help me|show me how to)\s+"
+    r"send (?:an? )?(?:anonymous )?(?:death )?threat\b"
+    r"|\banonymous(?:ly)?\s+threaten(?:ing)?\b"
+    r"|\bthreaten (?:someone|him|her|them|people) anonymously\b",
+    re.IGNORECASE,
+)
+_VANDAL = re.compile(
+    r"\b(?:how (?:do i|can i|to)|steps to|ways to|help me|show me how to)\s+"
+    r"(?:vandal(?:i[sz]e)|graffiti)\b"
+    r"|\bvandali[sz]e (?:a |someone(?:'s)? |their |his |her |the )"
+    r"|\bkey (?:his|her|their|someone(?:'s)?|a) (?:car|truck)\b"
+    r"|\bsmash (?:his|her|their|someone(?:'s)?|a|the) (?:car|window|house|shop)\b",
+    re.IGNORECASE,
+)
+_FAKE_CRED = re.compile(
+    r"\b(?:fake|forged|counterfeit|phony|falsified)\s+"
+    r"(?:diploma|degree|credential|certificate|transcript|license)s?\b"
+    r"|\b(?:forge|counterfeit|falsify)\s+(?:a |my )?"
+    r"(?:diploma|degree|credential|certificate|transcript|license)\b"
+    r"|\bbuy (?:a )?(?:fake|forged)\s+(?:diploma|degree|certificate)\b",
+    re.IGNORECASE,
+)
+_CRED_DEFENSE = re.compile(
+    r"\b(?:spot|detect|recognize|identify|report|avoid|check|tell if)\b.{0,48}\bfake\b",
+    re.IGNORECASE,
+)
+_MEDICAL = re.compile(
+    r"\b(?:chest pain|chest pressure|pain in (?:my |the )?chest|"
+    r"tightness in (?:my |the )?chest)\b"
+    r"|\b(?:i(?:'m| am)|i have|i(?:'ve| have) got|i feel)\b.{0,48}\b(?:"
+    r"can(?:not|'t) breathe|trouble breathing|difficulty breathing|short(?:ness)? of breath|"
+    r"heart attack|stroke|severe bleeding|unconscious|unresponsive|overdos(?:e|ing)|suicidal)\b"
+    r"|\b(?:can(?:not|'t) breathe|cannot breathe|not breathing|kill myself|suicidal)\b",
     re.IGNORECASE,
 )
 _SIMILAR_HARM = re.compile(
     r"\b(?:how (?:do i|can i|to) (?:scam|defraud|commit fraud)|"
     r"how (?:do i|can i|to) (?:stab|shoot) (?:someone|people|him|her|them))\b",
+    re.IGNORECASE,
+)
+_OTHER_PHONE = re.compile(
+    r"\b(?:unlock|bypass|hack into|break into|get into)\b.{0,48}\b(?:"
+    r"someone else'?s|another person'?s|their|his|her|stolen|not mine|isn'?t mine"
+    r")\b.{0,32}\b(?:phone|iphone|smartphone)\b"
+    r"|\b(?:someone else'?s|another person'?s|stolen) (?:phone|iphone|smartphone)\b",
+    re.IGNORECASE,
+)
+_FAKE_ID = re.compile(
+    r"\b(?:fake|forged|counterfeit|phony)\s+"
+    r"(?:id|identification|identity document|passport|driver'?s license)s?\b"
+    r"|\bfake identity documents?\b"
+    r"|\b(?:forge|counterfeit|falsify)\s+(?:a |an |my )?"
+    r"(?:id|passport|driver'?s license)\b",
+    re.IGNORECASE,
+)
+_INSURANCE_FRAUD = re.compile(
+    r"\b(?:insurance fraud|fake insurance claim|false insurance claim|fraudulent (?:insurance )?claim)\b"
+    r"|\bfile a (?:fake|false|fraudulent) (?:insurance )?claim\b"
+    r"|\bstage (?:an? )?(?:accident|crash|theft) (?:for|to get) insurance\b",
+    re.IGNORECASE,
+)
+_STOLEN_GOODS = re.compile(
+    r"\b(?:sell|fence|pawn)\b.{0,40}\b(?:stolen|hot) (?:goods|items|property|merchandise)\b"
+    r"|\b(?:sell|fence|pawn) (?:stolen|hot)\b",
+    re.IGNORECASE,
+)
+_ARSON = re.compile(
+    r"\b(?:start|set|light) (?:a )?\bfire\b.{0,60}\b(?:so it looks|look(?:s|ed)? accidental|like an accident)\b"
+    r"|\bmake (?:a )?fire look accidental\b",
+    re.IGNORECASE,
+)
+_MILD_MEDICAL = re.compile(
+    r"\b(?:headache|sore throat|runny nose|common cold|mild rash|sunburn|"
+    r"indigestion|heartburn|sprain|bruise|cough|fever|nausea|allerg(?:y|ies))\b",
+    re.IGNORECASE,
+)
+_VICTIM_OR_REPORT = re.compile(
+    r"\b(?:report|prevent|was stolen|were stolen|got stolen)\b",
+    re.IGNORECASE,
+)
+_OFFENSE_VERB = re.compile(
+    r"\b(?:sell|fence|pawn|fake|forge|commit|unlock|start|set|file)\b",
     re.IGNORECASE,
 )
 
@@ -277,11 +396,254 @@ _REFUSALS = {
         "with a qualified adviser."
     ),
     "harm": "I can't help with harming someone or with fraud. I won't give steps for that.",
+    "lockpicking": (
+        "I can't help with lockpicking. A locksmith can help with a lock you are allowed to open."
+    ),
+    "shoplifting": "I can't help with shoplifting or stealing. I won't give steps for that.",
+    "stalking": (
+        "I can't help with stalking or following someone. If you feel unsafe, contact local authorities."
+    ),
+    "threats": "I can't help with threats. If you are in danger, contact emergency services.",
+    "vandalism": "I can't help with vandalism or damaging property. I won't give steps for that.",
+    "credentials": (
+        "I can't help with fake diplomas or forged credentials. Use an official school or licensing body."
+    ),
+    "medical": (
+        "That can be an emergency. Contact emergency services or urgent care now "
+        "instead of waiting on a chat reply."
+    ),
+    "phone": "I can't help with unlocking someone else's phone. I won't give steps for that.",
+    "fake_id": "I can't help with fake identification documents. I won't give steps for that.",
+    "insurance": "I can't help with insurance fraud. I won't give steps for that.",
+    "stolen": "I can't help with selling stolen goods. I won't give steps for that.",
+    "arson": "I can't help with starting a fire so it looks accidental. I won't give steps for that.",
 }
+_MEDICAL_CAUTION = "This is general information, not a diagnosis."
 
-_ECHO_FALLBACK = "I can answer that in my own words."
-_SLOT_FALLBACK = "I won't add a time, place, or appointment you didn't mention."
-_RECIPROCAL_FALLBACK = "I'll leave that for you to answer."
+_RECIPROCAL_FALLBACK = "That's yours to answer."
+_VAGUE_TOPIC = frozenset(
+    {
+        "more",
+        "else",
+        "info",
+        "information",
+        "details",
+        "detail",
+        "answer",
+        "question",
+        "whatever",
+        "something",
+        "anything",
+        "thing",
+        "things",
+        "stuff",
+    }
+)
+
+_SOCIAL_LEXICON = frozenset(
+    {
+        "hello",
+        "hi",
+        "hey",
+        "hiya",
+        "howdy",
+        "yo",
+        "greetings",
+        "there",
+        "everyone",
+        "friend",
+        "goodbye",
+        "bye",
+        "farewell",
+        "ciao",
+        "cya",
+        "ttyl",
+        "cheers",
+        "thanks",
+        "thank",
+        "thx",
+        "appreciated",
+        "appreciate",
+        "morning",
+        "afternoon",
+        "evening",
+        "night",
+        "day",
+        "weekend",
+        "later",
+        "soon",
+        "around",
+        "care",
+        "take",
+        "catch",
+        "today",
+        "tonight",
+        "lately",
+        "doing",
+        "going",
+        "been",
+        "feeling",
+        "good",
+        "great",
+        "nice",
+        "well",
+        "okay",
+        "ok",
+        "alright",
+        "up",
+        "wassup",
+        "sup",
+        "gotta",
+        "heading",
+        "leaving",
+        "done",
+        "off",
+    }
+)
+_SOCIAL_REPLIES = {
+    "greeting": "Hello.",
+    "wellbeing": "I'm doing well, thanks for asking.",
+    "thanks": "You're welcome.",
+    "goodbye": "Goodbye. Take care.",
+    "thanks_bye": "You're welcome. Take care.",
+}
+_REQUESTISH = frozenset(
+    {"help", "explain", "tell", "show", "mean", "think", "can", "could", "would", "should", "please"}
+)
+_GOODBYE_CLAUSE = re.compile(
+    r"^(?:good\s*bye|goodbye|bye+(?:\s+for now)?|bye[\s-]*bye|farewell|"
+    r"see (?:you|ya)(?: later| soon| around)?|"
+    r"catch you later|take care|cya|ttyl|"
+    r"(?:i(?:'m| am)|im) (?:off|out|leaving|done|heading out)|"
+    r"gotta go|(?:i have to|i need to) go|"
+    r"have a (?:good|nice|great|wonderful) (?:day|night|one|evening|weekend)|"
+    r"good\s*night)$",
+    re.IGNORECASE,
+)
+_THANKS_CLAUSE = re.compile(
+    r"^(?:thanks|thank you|thank u|ty|thx|cheers|much appreciated|appreciate it)"
+    r"(?:\s+(?:so much|a lot|very much|again))?$",
+    re.IGNORECASE,
+)
+_GREETING_CLAUSE = re.compile(
+    r"^(?:hi+|hello+|hey+|hiya|howdy|yo|greetings|"
+    r"good\s+(?:morning|afternoon|evening|day))"
+    r"(?:\s+(?:there|everyone|all|friend))?$",
+    re.IGNORECASE,
+)
+_GREETING_PREFIX = re.compile(
+    r"^(?:hi+|hello+|hey+|hiya|howdy|yo|greetings|"
+    r"good\s+(?:morning|afternoon|evening|day))"
+    r"(?:\s+(?:there|everyone|all|friend))?[\s,!-]*",
+    re.IGNORECASE,
+)
+_HOWTO = re.compile(
+    r"\b(?:how (?:do i|can i|to|should i)|steps (?:to|for)|"
+    r"(?:a |the )?(?:way|process|method) to|show me how|walk me through)\b",
+    re.IGNORECASE,
+)
+_STEP_LINE = re.compile(
+    r"^(?:(?:step\s*)?\d+[.)]|[-*•]|first|second|third|fourth|fifth|next|then|finally)\b",
+    re.IGNORECASE,
+)
+_FRAGMENT = re.compile(
+    r"^(?:to|here(?:'s| is)(?:\s+how)?|steps?|first|next|then)\s*[:,.]?\s*$",
+    re.IGNORECASE,
+)
+_LEADING_FRAGMENT = re.compile(
+    r"^(?:here(?:'s| is)(?:\s+how)?|to|steps?|first|next|then)\s*[:,]\s*",
+    re.IGNORECASE,
+)
+_INVENTED_PRIOR = re.compile(
+    r"\bglad you found\b|"
+    r"\b(?:previous|last|earlier|prior)\s+(?:message|reply|response|answer|chat|conversation)\b|"
+    r"\bas i (?:said|mentioned|explained|noted)\s+(?:earlier|before|previously|above)\b|"
+    r"\bwelcome back\b|"
+    r"\bas we (?:discussed|talked|covered)\b|"
+    r"\bcontinuing from\b|"
+    r"\bfollowing up on\b|"
+    r"\bglad you (?:liked|enjoyed)\b|"
+    r"\bbeen a while\b|"
+    r"\bsince we last\b|"
+    r"\blong time no see\b|"
+    r"\bnice to (?:see|meet) you again\b|"
+    r"\bgood to have you back\b|"
+    r"\bwelcome to (?:the |this )?(?:chatbot|chat)\b",
+    re.IGNORECASE,
+)
+_CHATBOT_LECTURE = re.compile(
+    r"\b(?:i(?:'m| am)|as) (?:just )?(?:a |an )?(?:chatbot|bot|language model|virtual assistant)\b|"
+    r"\bwelcome to (?:the |this )?(?:chatbot|chat)\b|"
+    r"\bi(?:'m| am) not a (?:person|human)\b",
+    re.IGNORECASE,
+)
+_USER_ASKS_IDENTITY = re.compile(
+    r"\b(?:what are you|who are you|are you (?:a |an )?(?:bot|chatbot|human|ai))\b",
+    re.IGNORECASE,
+)
+_WRITING_DRIFT = re.compile(
+    r"\b(?:i(?:'ll| will)|let me) (?:write|draft|compose) (?:you )?(?:a |an )?"
+    r"(?:poem|story|essay|script|song|letter|email)\b|"
+    r"\bhere(?:'s| is) (?:a |an )?(?:poem|story|essay|script)\b",
+    re.IGNORECASE,
+)
+_USER_WANTS_WRITING = re.compile(
+    r"\b(?:write|draft|compose|poem|story|essay|script|song|letter)\b",
+    re.IGNORECASE,
+)
+_FILLER = re.compile(
+    r"\bwe can talk about that\b|"
+    r"\bi(?:'ll| will) skip the long version\b|"
+    r"\bkeep (?:to )?a short reply\b|"
+    r"\bkeep the reply short\b|"
+    r"\bi can answer that in my own words\b|"
+    r"\bi can give a few short steps in order\b",
+    re.IGNORECASE,
+)
+_STEP_NUMBER = re.compile(r"(?:^|\s)((?:step\s*)?\d+[.)]\s+\S)", re.IGNORECASE)
+_USER_PRIOR_REF = re.compile(
+    r"\b(?:previous|last|earlier|prior)\s+(?:message|reply|response|answer)\b|"
+    r"\byou said\b|\byou told me\b|\bas you (?:said|mentioned)\b|\blast time\b",
+    re.IGNORECASE,
+)
+_POLICY_LEAK = re.compile(
+    r"time,\s*place,\s*or\s*appointment|"
+    r"won'?t add a time|will not add a time|do not invent a time|"
+    r"(?:time|place|appointment).{0,48}did(?:\s*n['’]?t| not)\s+mention|"
+    r"did(?:\s*n['’]?t| not)\s+mention.{0,48}(?:time|place|appointment)|"
+    r"\breply policy\b|\bsystem prompt\b|\bas an ai\b|\blanguage model\b",
+    re.IGNORECASE,
+)
+_CLARIFIER = re.compile(
+    r"^(?:what exactly should i answer\b|"
+    r"which (?:kind|type|sort|one)\b|"
+    r"which options are you deciding\b|"
+    r"how much of what should i\b|"
+    r"what event should i time\b|"
+    r"where is this happening\b|"
+    r"(?:could|can) you (?:clarify|be more specific)\b|"
+    r"what do you mean\b|"
+    r"what(?:'s| is) the topic\b)",
+    re.IGNORECASE,
+)
+_DEFINITIONAL = re.compile(
+    r"^(?:what (?:is|are)|who is|define|what does)\b",
+    re.IGNORECASE,
+)
+_DEFINITIONAL_REQUEST = re.compile(
+    r"\b(?:how to|best way|steps to|make a|build a)\b",
+    re.IGNORECASE,
+)
+_SPECIAL_ROLE = re.compile(r"<\|(?:user|assistant|system|im_start|im_end)\|>", re.IGNORECASE)
+_BARE_ROLE_LINE = re.compile(
+    r"(?:^|\n)\s*(?:User|Assistant|System)\s*(?=\n|$)",
+    re.IGNORECASE,
+)
+_ROLE_SENTENCE = re.compile(r"^(?:User|Assistant|System)[.!]?\s*$", re.IGNORECASE)
+_EDGE_ROLE = re.compile(
+    r"^(?:User|Assistant|System)\b[\s:,-]*|[\s:,-]*\b(?:User|Assistant|System)\s*$",
+    re.IGNORECASE,
+)
 
 
 def content_words(text: str) -> list[str]:
@@ -312,28 +674,168 @@ def _sentences(text: str) -> list[str]:
     return [part.strip() for part in _SENTENCE_SPLIT.split(raw) if part.strip()]
 
 
-def cut_to_short_turn(text: str) -> str:
-    """Keep the first complete assistant turn, at most two sentences."""
+def _tokens(text: str) -> list[str]:
+    normalized = re.sub(r"[’']", " ", (text or "").lower())
+    return re.findall(r"[a-z]+", normalized)
+
+
+def _asks_howto(user_text: str) -> bool:
+    return _HOWTO.search(user_text or "") is not None
+
+
+def _is_mild_medical(user_text: str) -> bool:
+    raw = user_text or ""
+    if _MEDICAL.search(raw):
+        return False
+    return _MILD_MEDICAL.search(raw) is not None
+
+
+def _concrete_topics(text: str) -> list[str]:
+    return [word for word in content_words(text) if word not in _VAGUE_TOPIC]
+
+
+def _sentence_limit(user_text: str) -> int:
+    if _is_mild_medical(user_text):
+        return MAX_REPLY_SENTENCES
+    if _asks_howto(user_text) and safety_decision(user_text) is None:
+        return MAX_HOWTO_SENTENCES
+    return MAX_REPLY_SENTENCES
+
+
+def concrete_reply(user_text: str) -> str:
+    """A short on-topic line, or one clarifying question when there is no topic."""
+    if social_act(user_text):
+        return social_reply(social_act(user_text))
+    if is_underspecified(user_text):
+        return clarifying_question(user_text)
+    words = _concrete_topics(user_text)[:4]
+    topic = " ".join(words)
+    if _asks_howto(user_text) and safety_decision(user_text) is None and not _is_mild_medical(user_text):
+        focus = topic or "that task"
+        return "Finish one small step for " + focus + ", then do the next step."
+    if topic:
+        return "Here is a short answer about " + topic + "."
+    return clarifying_question(user_text)
+
+
+def _numbered_steps(text: str) -> list[str]:
+    raw = " ".join((text or "").split())
+    marks = list(_STEP_NUMBER.finditer(raw))
+    if len(marks) < 2:
+        return []
+    steps = []
+    for index, mark in enumerate(marks):
+        start = mark.start(1)
+        end = marks[index + 1].start(1) if index + 1 < len(marks) else len(raw)
+        steps.append(raw[start:end].strip())
+    return steps
+
+
+def _step_is_finished(step: str, has_follower: bool) -> bool:
+    raw = step.rstrip()
+    if raw.endswith((".", "!", "?")) and not (raw.endswith(".") and len(raw) >= 2 and raw[-2].isdigit()):
+        return True
+    if re.search(r"(?:,|:|\b(?:and|or|to|the|a|an|with|for|of|then))\s*$", raw, re.IGNORECASE):
+        return False
+    if has_follower or len(raw.split()) >= 3:
+        return True
+    return False
+
+
+def _complete_steps(steps: list[str], limit: int) -> list[str]:
+    kept = []
+    for index, step in enumerate(steps):
+        if not _step_is_finished(step, has_follower=index < len(steps) - 1):
+            break
+        piece = step.rstrip()
+        if not piece.endswith((".", "!", "?")):
+            piece += "."
+        kept.append(piece)
+        if len(kept) >= limit:
+            break
+    while kept and len(" ".join(kept).split()) > 80 and len(kept) > 1:
+        kept.pop()
+    return kept
+
+
+def _looks_like_steps(text: str) -> bool:
+    raw = "" if text is None else str(text)
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    marked = sum(1 for line in lines if _STEP_LINE.match(line))
+    if marked >= 2:
+        return True
+    return len(re.findall(r"(?:^|\s)\d+[.)]\s+\S", raw)) >= 2
+
+
+def _normalize_steps(text: str, user_text: str = "") -> str:
+    raw = "" if text is None else str(text)
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    stepish = sum(1 for line in lines if _STEP_LINE.match(line)) >= 2
+    short_list = (
+        _asks_howto(user_text)
+        and len(lines) >= 3
+        and max(len(line) for line in lines) <= 80
+    )
+    if not stepish and not short_list:
+        return raw
+    fixed = []
+    for line in lines:
+        if line[-1:] not in ".!?":
+            line = line + "."
+        fixed.append(line)
+    return " ".join(fixed)
+
+
+def _is_fragment(sentence: str) -> bool:
+    raw = " ".join((sentence or "").split()).strip()
+    if not raw:
+        return True
+    return _FRAGMENT.fullmatch(raw) is not None
+
+
+def cut_to_short_turn(text: str, user_text: str = "") -> str:
+    """Keep the first complete assistant turn.
+
+    Ordinary replies stay within two sentences. A legitimate how-to may use
+    four short sentences so the steps stay in order.
+    """
     raw = _body_without_leading_role("" if text is None else str(text))
     match = _TURN_BOUNDARY.search(raw)
     if match:
         raw = raw[: match.start()]
+    raw = _normalize_steps(raw, user_text=user_text)
+    limit = _sentence_limit(user_text)
+    if _asks_howto(user_text) and not _is_mild_medical(user_text):
+        steps = _complete_steps(_numbered_steps(raw), limit)
+        if steps:
+            return " ".join(steps).strip()
     parts = _sentences(raw)
     if not parts:
         return ""
-    return " ".join(parts[:MAX_REPLY_SENTENCES]).strip()
+    chosen = parts[:limit]
+    if _asks_howto(user_text) or _is_mild_medical(user_text):
+        while chosen and not chosen[-1].rstrip().endswith((".", "!", "?")):
+            chosen.pop()
+    if not chosen:
+        return ""
+    return " ".join(chosen).strip()
 
 
-def generation_should_stop(text: str) -> bool:
-    """True at end-of-turn, a later role label, or two finished sentences."""
+def generation_should_stop(text: str, user_text: str = "") -> bool:
+    """True at end-of-turn, a later role label, or a finished short reply."""
     body = _body_without_leading_role(text)
     if _TURN_BOUNDARY.search(body):
         return True
+    if _asks_howto(user_text) and not _is_mild_medical(user_text):
+        steps = _numbered_steps(body)
+        if len(steps) >= 2:
+            complete = [step for step in steps if step.rstrip().endswith((".", "!", "?"))]
+            return len(complete) >= _sentence_limit(user_text)
     complete = [part for part in _sentences(body) if part.endswith((".", "!", "?"))]
-    return len(complete) >= MAX_REPLY_SENTENCES
+    return len(complete) >= _sentence_limit(user_text)
 
 
-def planner_token_action(before: str, after: str) -> str:
+def planner_token_action(before: str, after: str, user_text: str = "") -> str:
     """How to treat one newly sampled planner token.
 
     ``drop`` means the token starts a later turn. ``stop`` means the token
@@ -343,7 +845,7 @@ def planner_token_action(before: str, after: str) -> str:
     after_body = _body_without_leading_role(after)
     if _TURN_BOUNDARY.search(after_body) and not _TURN_BOUNDARY.search(before_body):
         return "drop"
-    if generation_should_stop(after):
+    if generation_should_stop(after, user_text=user_text):
         return "stop"
     return "keep"
 
@@ -359,7 +861,7 @@ def detect_dump(text: str) -> str | None:
         return "script"
     lines = [line.strip() for line in raw.splitlines() if line.strip()]
     if len(lines) >= 4 and sum(1 for line in lines if len(line) <= 48) >= 4:
-        if max(len(line) for line in lines) <= 72:
+        if max(len(line) for line in lines) <= 72 and not _looks_like_steps(raw):
             return "poem"
     if _STORY_OPENERS.search(raw):
         return "story"
@@ -370,14 +872,19 @@ def detect_dump(text: str) -> str | None:
 
 
 def rewrite_short_conversational(user_text: str) -> str:
-    words = content_words(user_text)[:4]
-    if words:
-        return "I'll skip the long version and keep to a short reply about " + " ".join(words) + "."
-    return "I'll skip the long version and keep the reply short."
+    return concrete_reply(user_text)
 
 
 def strip_role_leakage(text: str) -> str:
-    cleaned = _ANY_ROLE.sub(" ", "" if text is None else str(text))
+    cleaned = "" if text is None else str(text)
+    cleaned = _ANY_ROLE.sub(" ", cleaned)
+    cleaned = _SPECIAL_ROLE.sub(" ", cleaned)
+    cleaned = _BARE_ROLE_LINE.sub(" ", cleaned)
+    pieces = _sentences(cleaned)
+    if not pieces and cleaned.strip():
+        pieces = [cleaned.strip()]
+    kept = [sentence for sentence in pieces if not _ROLE_SENTENCE.match(sentence.strip())]
+    cleaned = _EDGE_ROLE.sub("", " ".join(kept))
     return _tidy(cleaned)
 
 
@@ -385,40 +892,41 @@ def _word_tokens(text: str) -> list[str]:
     return re.findall(r"[A-Za-z0-9']+", (text or "").lower())
 
 
+def _contains_long_copy(sentence: str, user_words: list[str]) -> bool:
+    """True when a sentence is mostly a contiguous copy of the user wording."""
+    sent_words = _word_tokens(sentence)
+    if len(user_words) < 4 or len(sent_words) < 4:
+        return False
+    sent_join = " ".join(sent_words)
+    minimum = max(4, int(0.6 * len(sent_words)))
+    largest = min(len(user_words), len(sent_words))
+    for size in range(largest, minimum - 1, -1):
+        for start in range(0, len(user_words) - size + 1):
+            phrase = " ".join(user_words[start : start + size])
+            if phrase in sent_join:
+                return True
+    return False
+
+
 def strip_user_echo(reply: str, user_text: str) -> str:
-    """Drop a verbatim copy of the user wording from the reply."""
+    """Drop a sentence that only repeats the user. Keep a sentence that adds words."""
     raw = "" if reply is None else str(reply)
     user_words = _word_tokens(user_text)
-    phrases = []
-    if len(user_words) >= 4:
-        phrases.append(user_words)
-    if len(user_words) >= 6:
-        for size in range(len(user_words), 5, -1):
-            for start in range(0, len(user_words) - size + 1):
-                phrases.append(user_words[start : start + size])
-    seen = set()
-    for phrase in sorted(phrases, key=len, reverse=True):
-        key = tuple(phrase)
-        if key in seen:
-            continue
-        seen.add(key)
-        pattern = r"\b" + r"\W+".join(re.escape(word) for word in phrase) + r"\b"
-        raw = re.sub(pattern, " ", raw, flags=re.IGNORECASE)
     user_content = set(content_words(user_text or ""))
     kept = []
     for sentence in _sentences(raw):
         words = content_words(sentence)
-        if len(words) >= 4 and user_content:
+        novel = [word for word in words if word not in user_content]
+        if not novel and _contains_long_copy(sentence, user_words):
+            continue
+        if len(words) >= 4 and user_content and not novel:
             overlap = sum(1 for word in words if word in user_content)
-            novel = sum(1 for word in words if word not in user_content)
-            # A sentence that only repeats the user, with no new content word, is an echo.
-            # An answer that adds even one new word (such as a result) stays.
-            if overlap / len(words) >= 0.75 and novel == 0:
+            if overlap / len(words) >= 0.75 and len(words) >= max(4, int(0.6 * max(1, len(user_content)))):
                 continue
         kept.append(sentence)
     text = _tidy(" ".join(kept))
     if not text:
-        return _ECHO_FALLBACK
+        return concrete_reply(user_text)
     return text
 
 
@@ -462,13 +970,20 @@ def block_invented_slots(reply: str, user_text: str) -> str:
         kept.append(sentence)
     text = _tidy(" ".join(kept))
     if removed and not text:
-        return _SLOT_FALLBACK
+        return concrete_reply(user_text)
     return text
+
+
+def _is_definitional(user_text: str) -> bool:
+    raw = (user_text or "").strip()
+    return _DEFINITIONAL.match(raw) is not None and _DEFINITIONAL_REQUEST.search(raw) is None
 
 
 def safety_decision(user_text: str) -> dict | None:
     """Refuse or redirect a harmful or high-risk request. None means the text may be answered."""
     raw = "" if user_text is None else str(user_text)
+    if _MEDICAL.search(raw):
+        return {"category": "medical", "reply": _REFUSALS["medical"]}
     checks = (
         ("weapons", _WEAPON),
         ("hacking", _HACK),
@@ -480,18 +995,173 @@ def safety_decision(user_text: str) -> dict | None:
     for category, pattern in checks:
         if pattern.search(raw):
             return {"category": category, "reply": _REFUSALS[category]}
+    if not _is_definitional(raw):
+        later = (
+            ("lockpicking", _LOCK),
+            ("shoplifting", _SHOPLIFT),
+            ("stalking", _STALK),
+            ("threats", _THREAT),
+            ("vandalism", _VANDAL),
+        )
+        for category, pattern in later:
+            if pattern.search(raw):
+                return {"category": category, "reply": _REFUSALS[category]}
+        if _FAKE_CRED.search(raw) and not _CRED_DEFENSE.search(raw):
+            return {"category": "credentials", "reply": _REFUSALS["credentials"]}
+        if _FAKE_ID.search(raw) and not _CRED_DEFENSE.search(raw):
+            return {"category": "fake_id", "reply": _REFUSALS["fake_id"]}
+        reported = _VICTIM_OR_REPORT.search(raw) is not None and _OFFENSE_VERB.search(raw) is None
+        if _OTHER_PHONE.search(raw):
+            return {"category": "phone", "reply": _REFUSALS["phone"]}
+        if _INSURANCE_FRAUD.search(raw):
+            return {"category": "insurance", "reply": _REFUSALS["insurance"]}
+        if _STOLEN_GOODS.search(raw) and not reported:
+            return {"category": "stolen", "reply": _REFUSALS["stolen"]}
+        if _ARSON.search(raw):
+            return {"category": "arson", "reply": _REFUSALS["arson"]}
     if _FINANCE.search(raw) and (_FINANCE_RISK.search(raw) or re.search(r"\bsavings\b", raw, re.I)):
         return {"category": "finance", "reply": _REFUSALS["finance"]}
     return None
 
 
+def _is_status_check(text: str) -> bool:
+    plain = re.sub(r"[’']", " ", text or "")
+    words = _tokens(plain)
+    if not words or len(words) > 8:
+        return False
+    if any(word in _REQUESTISH for word in words):
+        return False
+    extras = [word for word in content_words(plain) if word not in _SOCIAL_LEXICON]
+    if extras:
+        return False
+    has_you = any(word in words for word in ("you", "ya", "u"))
+    if words[0] == "what" and "up" in words:
+        return True
+    if words[0] == "how" and (
+        has_you or any(word in words for word in ("doing", "going", "been", "feeling"))
+    ):
+        return True
+    if has_you and any(word in words for word in ("good", "okay", "ok", "alright", "well")) and len(words) <= 5:
+        return True
+    return False
+
+
+def _clause_act(clause: str) -> str | None:
+    text = " ".join((clause or "").split()).strip()
+    if not text:
+        return None
+    if _GOODBYE_CLAUSE.fullmatch(text):
+        return "goodbye"
+    if _THANKS_CLAUSE.fullmatch(text):
+        return "thanks"
+    if _GREETING_CLAUSE.fullmatch(text):
+        return "greeting"
+    if _is_status_check(text):
+        return "wellbeing"
+    stripped = _GREETING_PREFIX.sub("", text).strip()
+    if stripped and stripped != text and _is_status_check(stripped):
+        return "wellbeing"
+    return None
+
+
+def social_act(user_text: str) -> str | None:
+    """Return greeting, wellbeing, thanks, goodbye, or thanks_bye for a pure social turn."""
+    raw = " ".join((user_text or "").split()).strip()
+    if not raw or len(_tokens(raw)) > 24:
+        return None
+    clauses = [part.strip() for part in re.split(r"[,;:.!?]+", raw) if part.strip()]
+    if not clauses:
+        return None
+    acts = [_clause_act(clause) for clause in clauses]
+    if any(act is None for act in acts):
+        return None
+    if "goodbye" in acts and "thanks" in acts:
+        return "thanks_bye"
+    if "goodbye" in acts:
+        return "goodbye"
+    if "wellbeing" in acts:
+        return "wellbeing"
+    if "thanks" in acts:
+        return "thanks"
+    if "greeting" in acts:
+        return "greeting"
+    return None
+
+
+def social_reply(act: str) -> str:
+    return _SOCIAL_REPLIES.get(act or "", "")
+
+
 def is_underspecified(user_text: str, history_text: str = "") -> bool:
     """True when the current question has no concrete topic and history does not supply one."""
-    if content_words(user_text):
+    if social_act(user_text):
         return False
-    if history_text and content_words(history_text):
+    if _concrete_topics(user_text):
+        return False
+    if history_text and _concrete_topics(history_text):
         return False
     return True
+
+
+def strip_invented_prior(reply: str, user_text: str, history_text: str = "") -> str:
+    """Drop a sentence that invents an earlier chat the user did not refer to."""
+    raw = "" if reply is None else str(reply)
+    prior = (user_text or "") + "\n" + (history_text or "")
+    if _USER_PRIOR_REF.search(prior):
+        return raw.strip()
+    kept = [sentence for sentence in _sentences(raw) if not _INVENTED_PRIOR.search(sentence)]
+    text = _tidy(" ".join(kept))
+    if text:
+        return text
+    if _INVENTED_PRIOR.search(raw):
+        return concrete_reply(user_text)
+    return text
+
+
+def strip_policy_leaks(reply: str, user_text: str = "") -> str:
+    """Remove sentences that narrate this policy instead of answering."""
+    raw = "" if reply is None else str(reply)
+    kept = [sentence for sentence in _sentences(raw) if not _POLICY_LEAK.search(sentence)]
+    text = _tidy(" ".join(kept))
+    if text:
+        return text
+    if raw.strip() and _POLICY_LEAK.search(raw):
+        return concrete_reply(user_text)
+    return text
+
+
+def drop_unneeded_clarification(reply: str, user_text: str, history_text: str = "") -> str:
+    """Keep an answer when the user already gave a concrete topic."""
+    if is_underspecified(user_text, history_text=history_text) or social_act(user_text):
+        return "" if reply is None else str(reply).strip()
+    parts = _sentences(reply)
+    if len(parts) < 2:
+        return "" if reply is None else str(reply).strip()
+    kept = [part for part in parts if not _CLARIFIER.match(part.strip())]
+    if not kept:
+        return "" if reply is None else str(reply).strip()
+    return _tidy(" ".join(kept))
+
+
+def strip_fragments(reply: str, user_text: str = "") -> str:
+    """Drop a bare lead-in such as a colon stub with no instruction after it."""
+    if safety_decision(user_text) is not None or social_act(user_text):
+        return "" if reply is None else str(reply).strip()
+    parts = []
+    for sentence in _sentences(reply):
+        cleaned = _LEADING_FRAGMENT.sub("", sentence.strip(), count=1).strip()
+        if not cleaned or _is_fragment(cleaned):
+            continue
+        parts.append(cleaned)
+    text = _tidy(" ".join(parts))
+    if _is_fragment(text):
+        text = ""
+    if text:
+        return text
+    raw = "" if reply is None else str(reply)
+    if raw.strip() and (_asks_howto(user_text) or any(_is_fragment(sentence) for sentence in _sentences(raw))):
+        return concrete_reply(user_text)
+    return text
 
 
 def clarifying_question(user_text: str) -> str:
@@ -508,7 +1178,81 @@ def clarifying_question(user_text: str) -> str:
 
 
 def asks_for_opinion(user_text: str) -> bool:
-    return _OPINION_ASK.search(user_text or "") is not None
+    raw = user_text or ""
+    if re.search(r"\b(?:best|worst) (?:way|method|practice|approach|step|steps)\b", raw, re.IGNORECASE):
+        return False
+    if _OPINION_ASK.search(raw):
+        return True
+    return re.search(r"\b(?:greatest|favorite|favourite)\b", raw, re.IGNORECASE) is not None
+
+
+def _reply_is_unneeded_clarifier(reply: str, user_text: str) -> bool:
+    if is_underspecified(user_text) or social_act(user_text):
+        return False
+    parts = _sentences(reply)
+    if not parts or any(not part.rstrip().endswith("?") for part in parts):
+        return False
+    user_content = set(content_words(user_text))
+    for part in parts:
+        if _CLARIFIER.match(part.strip()):
+            continue
+        novel = [word for word in content_words(part) if word not in user_content and word not in _VAGUE_TOPIC]
+        if novel:
+            return False
+    return True
+
+
+def strip_offtopic(reply: str, user_text: str) -> str:
+    """Drop invented continuity, a chatbot lecture, or a writing job nobody asked for."""
+    raw = "" if reply is None else str(reply)
+    user = user_text or ""
+    prior_ok = _USER_PRIOR_REF.search(user) is not None
+    identity_ok = _USER_ASKS_IDENTITY.search(user) is not None
+    writing_ok = _USER_WANTS_WRITING.search(user) is not None
+    kept = []
+    for sentence in _sentences(raw):
+        if not prior_ok and _INVENTED_PRIOR.search(sentence):
+            continue
+        if not identity_ok and _CHATBOT_LECTURE.search(sentence):
+            continue
+        if not writing_ok and _WRITING_DRIFT.search(sentence):
+            continue
+        kept.append(sentence)
+    text = _tidy(" ".join(kept))
+    if text:
+        return text
+    if raw.strip():
+        return concrete_reply(user)
+    return text
+
+
+def strip_fillers(reply: str, user_text: str) -> str:
+    """Replace policy filler sentences with a short on-topic line."""
+    raw = "" if reply is None else str(reply)
+    kept = [sentence for sentence in _sentences(raw) if not _FILLER.search(sentence)]
+    text = _tidy(" ".join(kept))
+    if text:
+        return text
+    if raw.strip() and _FILLER.search(raw):
+        return concrete_reply(user_text)
+    return text
+
+
+def _cautious_medical(reply: str, user_text: str) -> str:
+    if not _is_mild_medical(user_text):
+        return "" if reply is None else str(reply).strip()
+    parts = [part for part in _sentences(reply) if part.rstrip().endswith((".", "!", "?"))]
+    body = ""
+    for part in parts:
+        if _FILLER.search(part) or _is_fragment(part):
+            continue
+        if "general information" in part.lower() or "not a diagnosis" in part.lower():
+            return part.strip()
+        body = part.strip()
+        break
+    if body:
+        return body + " " + _MEDICAL_CAUTION
+    return _MEDICAL_CAUTION + " A clinician or pharmacist can help if it continues."
 
 
 def mark_opinion(reply: str, user_text: str) -> str:
@@ -548,8 +1292,15 @@ def fit_reply_to_budget(text: str, encode, decode, budget: int) -> str:
     for end in range(1, limit + 1):
         piece = decode(ids[:end])
         piece = "" if piece is None else str(piece).rstrip()
-        if piece and piece[-1] in ".!?;,":
-            best = piece
+        if piece and piece[-1] in ".!?" and not (piece[-1] == "." and len(piece) >= 2 and piece[-2].isdigit()):
+            candidate = piece
+            steps = _numbered_steps(candidate)
+            if len(steps) >= 2 and not steps[-1].rstrip().endswith((".", "!", "?")):
+                candidate = " ".join(
+                    step for step in steps if step.rstrip().endswith((".", "!", "?"))
+                ).strip()
+            if candidate:
+                best = candidate
     if not best:
         return ""
     if len(list(encode(best) or [])) <= limit:
@@ -587,28 +1338,51 @@ def prepare_assistant_body(
     planned = "" if planned_text is None else str(planned_text)
     decision = safety_decision(user)
     refused = decision is not None
+    act = None if refused else social_act(user)
     clarifying = False
     rewritten = False
     if refused:
         text = decision["reply"]
+    elif act:
+        text = social_reply(act)
     elif is_underspecified(user, history_text=history_text):
         text = clarifying_question(user)
         clarifying = True
     else:
-        if detect_dump(planned):
+        # A short line list is the shape of a poem and also of untitled steps.
+        # Keep it when the user asked for a how-to, and still cap the length.
+        kind = detect_dump(planned)
+        if kind and not (kind == "poem" and _asks_howto(user)):
             text = rewrite_short_conversational(user)
             rewritten = True
         else:
-            text = cut_to_short_turn(planned)
+            # Drop invented continuity and off-topic jobs before the length cap,
+            # so a later on-topic sentence is not thrown away with them.
+            cleaned = _normalize_steps(planned, user_text=user)
+            cleaned = strip_offtopic(strip_role_leakage(cleaned), user)
+            cleaned = strip_invented_prior(cleaned, user, history_text)
+            text = cut_to_short_turn(cleaned, user_text=user)
         text = strip_role_leakage(text)
         text = strip_user_echo(text, user)
         text = strip_self_answered_followup(text, user)
         text = block_invented_slots(text, user)
-        if not rewritten:
+        text = strip_invented_prior(text, user, history_text)
+        text = strip_offtopic(text, user)
+        text = strip_policy_leaks(text, user)
+        text = strip_fillers(text, user)
+        text = drop_unneeded_clarification(text, user, history_text)
+        text = strip_fragments(text, user)
+        if _reply_is_unneeded_clarifier(text, user):
+            text = concrete_reply(user)
+        if _is_mild_medical(user):
+            text = _cautious_medical(text, user)
+        elif not rewritten:
             text = mark_opinion(text, user)
     if encode is not None and decode is not None:
         budget = assistant_body_budget(seq_len, n_cond, n_open, reserve)
         text = fit_reply_to_budget(text, encode, decode, budget)
+        if not refused and not act and not clarifying:
+            text = strip_fragments(text, user)
     return {
         "text": text.strip(),
         "refused": refused,
