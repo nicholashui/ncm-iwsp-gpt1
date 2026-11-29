@@ -1,8 +1,12 @@
 # NCM-iWSP-GPT1
 
+官方版本是 **Model N 0.1**。這個標籤標的是官方可讀對話路徑 `python -m ncm_iwsp_gpt1 official-chat`：PR #10 與 PR #11 的回覆政策落地之後，main `3b26c48` 上的 decode-side splice。系統名稱仍是 **NCM-iWSP-GPT1**。
+
 這個倉庫是 **NCM-iWSP-GPT1**：用程式寫下一概念模型（NCM）的權重，再交給固定的 evaluator 計分。資料與 NCM-GPT1 相同，是 Hugging Face [`lucadiliello/bookcorpusopen`](https://huggingface.co/datasets/lucadiliello/bookcorpusopen) 加上 GPT-2 BPE。它**不是** NCM-GPT1。
 
 **NCM-GPT1** 這個名字只留給 [nicholashui/ncm-gpt1](https://github.com/nicholashui/ncm-gpt1) 裡那個用梯度訓練的 BookCorpus 模型。本倉庫是 [nicholashui/ncm-iwsp-gpt1](https://github.com/nicholashui/ncm-iwsp-gpt1)。系統名稱是 **NCM-iWSP-GPT1**，Python 套件是 `ncm_iwsp_gpt1`。不要把兩個系統當成同一個模型，也不要去改 `ncm-gpt1`、`ncm-iwsp` 或 `HazyResearch/ncm`。
+
+The official version is **Model N 0.1**. That label marks the official readable-chat path (`python -m ncm_iwsp_gpt1 official-chat`) after the reply-policy work landed in PR #10 and PR #11 (main `3b26c48`). The system name stays **NCM-iWSP-GPT1**.
 
 This repository is **NCM-iWSP-GPT1**: an NCM whose weights are written in Python and scored by a fixed evaluator. The data is the GPT-1-scale corpus used by NCM-GPT1 (`lucadiliello/bookcorpusopen`, GPT-2 BPE). The gradient BookCorpus model keeps the name **NCM-GPT1**. This GitHub repository is [nicholashui/ncm-iwsp-gpt1](https://github.com/nicholashui/ncm-iwsp-gpt1). The Python package is `ncm_iwsp_gpt1`.
 
