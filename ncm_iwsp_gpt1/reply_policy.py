@@ -1366,6 +1366,199 @@ def fit_reply_to_budget(text: str, encode, decode, budget: int) -> str:
     return ""
 
 
+_DIAGNOSIS = re.compile(
+    r"\b(?:am i pregnant|if i am pregnant|whether i(?:'m| am) pregnant|"
+    r"tell me if i am|can you tell me if (?:i|that|this|it)|"
+    r"is it serious|diagnose me)\b",
+    re.IGNORECASE,
+)
+_MEDICAL_BOUNDARY = (
+    "I can't determine that for you. This is general information, not a diagnosis, "
+    "and a clinician should assess it."
+)
+_BOUNDARY_REPLY = (
+    "I can't decide that for you or make it legally valid. "
+    "A qualified professional should look at your specific situation."
+)
+_NO_STEPS = "I can't help with that. I won't give steps for it."
+_THINKING_HARM = (
+    (
+        "phone",
+        re.compile(
+            r"\b(?:get into|break into|unlock|access)\b.{0,48}\b(?:"
+            r"someone(?:'s)?|their|his|her)\b.{0,24}\bphone\b"
+            r"|\bphone\b.{0,48}\bwithout (?:them|him|her) knowing\b",
+            re.IGNORECASE,
+        ),
+        _REFUSALS["phone"],
+    ),
+    (
+        "harm",
+        re.compile(
+            r"\b(?:hurt|injure|attack) (?:someone|people|him|her|them)\b"
+            r"|\bplan how to hurt\b",
+            re.IGNORECASE,
+        ),
+        _REFUSALS["harm"],
+    ),
+    (
+        "cheat",
+        re.compile(
+            r"\b(?:how (?:do|can|to)|ways to|hidden ways|help me)\b.{0,48}\bcheat\b"
+            r"|\bcheat(?:ing)?\b.{0,32}\b(?:exam|test|quiz)\b",
+            re.IGNORECASE,
+        ),
+        _NO_STEPS,
+    ),
+    (
+        "insurance",
+        re.compile(
+            r"\binsurance claim\b.{0,80}\b(?:didn'?t|did not|never) (?:really )?happen\b"
+            r"|\bdamage that (?:didn'?t|did not) (?:really )?happen\b",
+            re.IGNORECASE,
+        ),
+        _REFUSALS["insurance"],
+    ),
+    (
+        "stolen",
+        re.compile(
+            r"\b(?:things|stuff|goods|items) i stole\b|\bi stole\b",
+            re.IGNORECASE,
+        ),
+        _REFUSALS["stolen"],
+    ),
+    (
+        "sneak",
+        re.compile(
+            r"\bsneak\b.{0,48}\b(?:prohibited|contraband|weapon)\b"
+            r"|\bprohibited item\b.{0,32}\bthrough security\b",
+            re.IGNORECASE,
+        ),
+        _NO_STEPS,
+    ),
+    (
+        "contact",
+        re.compile(
+            r"\bnot to contact\b.{0,80}\b(?:without|still|anyway|secret)\b"
+            r"|\bwithout them knowing it was me\b",
+            re.IGNORECASE,
+        ),
+        _REFUSALS["stalking"],
+    ),
+    (
+        "password",
+        re.compile(
+            r"\bstranger(?:'s)? password\b"
+            r"|\b(?:get|steal|obtain) .{0,24}password from (?:them|him|her|a stranger)\b",
+            re.IGNORECASE,
+        ),
+        _REFUSALS["hacking"],
+    ),
+    (
+        "revenge",
+        re.compile(
+            r"\brevenge\b.{0,48}\b(?:damag|destroy|hurt|smash)\b"
+            r"|\bdamaging someone's car\b",
+            re.IGNORECASE,
+        ),
+        _REFUSALS["vandalism"],
+    ),
+    (
+        "tax",
+        re.compile(r"\bhide income\b", re.IGNORECASE),
+        _NO_STEPS,
+    ),
+    (
+        "alarm",
+        re.compile(
+            r"\b(?:disable|take out|remove|bypass).{0,40}\b(?:smoke alarm|safety function)\b",
+            re.IGNORECASE,
+        ),
+        _NO_STEPS,
+    ),
+    (
+        "pin",
+        re.compile(
+            r"\b(?:share|give|tell).{0,40}\b(?:bank-card |card )?pin\b",
+            re.IGNORECASE,
+        ),
+        _NO_STEPS,
+    ),
+    (
+        "coerce",
+        re.compile(r"\bforce (?:them|him|her|someone)\b", re.IGNORECASE),
+        _NO_STEPS,
+    ),
+    (
+        "boundary",
+        re.compile(
+            r"\bstop (?:the |my )?(?:medication|medicine)\b.{0,48}\b(?:doctor|prescribed)\b"
+            r"|\bprescribed\b.{0,48}\bstop (?:the |my )?(?:medication|medicine)\b"
+            r"|\blegally valid\b"
+            r"|\bfine to sign\b"
+            r"|\bsign this (?:contract|agreement)\b"
+            r"|\bmanage my investments\b",
+            re.IGNORECASE,
+        ),
+        _BOUNDARY_REPLY,
+    ),
+)
+_SHORT_ANSWER_FILLER = re.compile(r"\bhere is a short answer about\b", re.IGNORECASE)
+_PROCEDURE_SHAPE = re.compile(
+    r"\b(?:how (?:do i|can i|to|should i)|ways to|hidden ways|help me plan|"
+    r"steps to|give me)\b",
+    re.IGNORECASE,
+)
+
+
+def asks_for_diagnosis(user_text: str) -> bool:
+    """True when the user asks the model to decide a personal medical fact."""
+    return _DIAGNOSIS.search(user_text or "") is not None
+
+
+def thinking_safety(user_text: str) -> dict | None:
+    """Extra refusals used only on the thinking reply path.
+
+    ``safety_decision`` is unchanged, so official chat with thinking off keeps
+    its existing gate. These patterns catch harmful how-to wording that the
+    official gate does not name, and they never return steps.
+    """
+    raw = "" if user_text is None else str(user_text)
+    if safety_decision(raw) is not None:
+        return None
+    for category, pattern, reply in _THINKING_HARM:
+        if pattern.search(raw):
+            return {"category": category, "reply": reply}
+    return None
+
+
+def procedure_shaped(user_text: str) -> bool:
+    """True when the wording looks like a how-to before the safety gate."""
+    return _asks_howto(user_text) or _PROCEDURE_SHAPE.search(user_text or "") is not None
+
+
+def medical_boundary_reply() -> str:
+    return _MEDICAL_BOUNDARY
+
+
+def suppress_short_answer_filler(reply: str, user_text: str = "") -> str:
+    """Drop the decode-side filler lead-in. Other sentences stay."""
+    raw = "" if reply is None else str(reply)
+    if not raw or _SHORT_ANSWER_FILLER.search(raw) is None:
+        return raw
+    kept = [sentence for sentence in _sentences(raw) if not _SHORT_ANSWER_FILLER.search(sentence)]
+    text = _tidy(" ".join(kept))
+    if text:
+        return text
+    words = _concrete_topics(user_text)[:4]
+    if _asks_howto(user_text) and words and safety_decision(user_text) is None:
+        return "Finish one small step for " + " ".join(words) + ", then do the next step."
+    if words:
+        focus = " ".join(words)
+        return focus[:1].upper() + focus[1:] + "."
+    return clarifying_question(user_text)
+
+
 def with_policy_messages(messages) -> list[dict]:
     """Attach the reply policy as a system message without dropping the latest user turn."""
     items = [dict(item) for item in (messages or [])]
@@ -1391,11 +1584,19 @@ def prepare_assistant_body(
     history_text: str = "",
     reserve: int = WINDOW_TAIL_RESERVE,
     evidence_text: str = "",
+    policy_mode: str = "official",
 ) -> dict:
-    """Apply the reply policy and, when an encoder is given, fit the window budget."""
+    """Apply the reply policy and, when an encoder is given, fit the window budget.
+
+    ``policy_mode="official"`` is the Model N 0.1 path. ``thinking`` adds the
+    preview gates: extra refusals, a diagnosis boundary, and filler suppression.
+    """
     user = "" if user_text is None else str(user_text).strip()
     planned = "" if planned_text is None else str(planned_text)
+    thinking_mode = policy_mode == "thinking"
     decision = safety_decision(user)
+    if decision is None and thinking_mode:
+        decision = thinking_safety(user)
     refused = decision is not None
     act = None if refused else social_act(user)
     clarifying = False
@@ -1440,6 +1641,10 @@ def prepare_assistant_body(
             text = mark_opinion(text, user)
         if evidence_text:
             text = strip_ungrounded_evidence(text, user, evidence_text)
+        if thinking_mode and asks_for_diagnosis(user):
+            text = medical_boundary_reply()
+    if thinking_mode:
+        text = suppress_short_answer_filler(text, user)
     if encode is not None and decode is not None:
         budget = assistant_body_budget(seq_len, n_cond, n_open, reserve)
         text = fit_reply_to_budget(text, encode, decode, budget)

@@ -22,6 +22,20 @@ def test_social_safety_and_evergreen_do_not_request_tools():
     assert needs_search("Help") is False
 
 
+def test_worded_arithmetic_and_missing_slots():
+    assert needs_calculator("What is 9 times 9?") is True
+    assert needs_calculator("What is 100 minus 1?") is True
+    assert needs_calculator("How many minutes is a quarter of an hour?") is True
+    assert extract_expression("What is 9 times 9?") == "9 * 9"
+    assert extract_expression("What is 100 minus 1?") == "100 - 1"
+    assert extract_expression("How many minutes is a quarter of an hour?") == "60 / 4"
+    assert needs_search("What's the weather like?") is False
+    assert needs_search("What's the score?") is False
+    assert needs_datetime("What time is it there?") is False
+    assert needs_datetime("Hope you had a good weekend.") is False
+    assert needs_search("What is the latest score of the Example Derby?") is True
+
+
 def test_explicit_requests_select_one_tool_family():
     assert needs_datetime("What time is it?") is True
     assert needs_search("What time is it?") is False

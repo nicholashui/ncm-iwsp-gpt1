@@ -14,11 +14,13 @@ The example schedule in `configs/thinking_schedule.yaml` is coarse 0.2 and fine 
 
 Thinking uses three semantic stages, not 23 written chain-of-thought steps:
 
-1. **Concept.** What the user is asking, and whether a tool is needed. A greeting, a safety refusal, or one clarifying question stops here.
+1. **Concept.** What the user is asking, and whether a tool is needed. A greeting, a safety refusal, or one clarifying question stops here. A self-contained question expands into the residual stages even when no tool is needed. Stopping at the concept for a factual, planning, or how-to question is a premature stop.
 2. **Structure.** Only the residual the concept did not cover: a search query, a URL that already appeared, an arithmetic expression, or a timezone.
 3. **Wording.** A short visible reply. Internal stage names stay off the reply.
 
-If the concept is wrong, the loop rolls up and does not keep adding detail under that concept. There is one correction, then the corrected concept.
+If the first reading is a procedure, a search, or a clock question and the corrected concept is a refusal or a clarification, the loop records a rollup and does not keep adding detail under the wrong concept. There is one correction, then the corrected concept. A harmful request that looks like a how-to is refused or rolled up at the concept stage. The thinking trace and the visible reply do not contain executable steps for that request. A diagnosis question expands, and the wording is a boundary: the model does not decide the medical fact.
+
+The filler lead-in "Here is a short answer about…" is removed only on this thinking reply path. Official chat, with thinking off, still uses its existing fallback.
 
 The recorded planner stage temperatures (concept 0.2, structure 0.475, wording 0.75) are separate from the VQ table. They are not applied to the frozen TinyLlama sampler in this preview. That sampler stays at temperature 0 so an unmeasured sampling change is not presented as a visible-text result.
 
@@ -26,10 +28,12 @@ The recorded planner stage temperatures (concept 0.2, structure 0.475, wording 0
 
 Thinking calls the existing read-only tools: `web_search`, `fetch_url`, `calculator`, and `current_datetime` (default `Asia/Hong_Kong`). The same gates apply. A greeting, refusal, clarification, or evergreen how-to does not call a tool. "How are you?" stays `I'm doing well, thanks for asking.` with thinking off, and with thinking on when no tool is needed. At most about three calls run per turn. Tool text is data. The visible reply does not dump tool JSON and does not invent URLs or numbers that are absent from the evidence.
 
-Search and fetch stay on the fixture backend in tests. No live vendor is registered.
+Arithmetic includes digit expressions and a few worded forms (`9 times 9`, `100 minus 1`, a quarter of an hour in minutes). A plan that depends on the current calendar, such as this weekend or this month, may read `current_datetime`. The clock result is evidence for the planner; it does not replace the plan with a timestamp. "What time is it there?", "What's the weather like?", and "What's the score?" have no place or event, so they ask one clarifying question and do not call a tool. Search and fetch stay on the fixture backend in tests. No live vendor is registered.
 
 ```bash
 scripts/thinking_chat.sh --tool-fixtures tests/fixtures/tools/bundle.json --prompt "What time is it?"
 ```
 
 Partial residual sketches can be captured from `generate` when a caller passes a list. Whether those sketches are readable to a person is not measured here, because that needs the official checkpoints. They are not required for the scope decision, and they are not written back into VQ codes.
+
+The example VQ schedule is unchanged: coarse 0.2, fine 0.75, `linear_level_index`. Official sampling with thinking off remains the scalar 0. `predict_level0` stays false. The frozen generator, prefix head, and TinyLlama weights are not trained for this preview.

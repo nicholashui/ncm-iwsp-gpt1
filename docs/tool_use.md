@@ -21,7 +21,9 @@ Search and fetch backends in this repository are fixture readers. A live vendor 
 
 The existing gates run first. A safety refusal, a greeting, thanks, goodbye, or a short status check is answered by the reply policy and does not call a tool. An underspecified question gets one clarifying question. Evergreen how-to and stable facts, such as boiling an egg, do not search. The default is no tool call.
 
-An explicit calculation can use `calculator` even when the reply policy would otherwise treat a one-digit expression as having no topic. That exception is only on the tool path. With `--tools` off, the official reply policy is unchanged.
+Weather with no place, and a score with no event, are underspecified. They do not call `web_search`. "What time is it there?" does not call `current_datetime` until the place is known. "What time is it?" still does, in `Asia/Hong_Kong` when no zone is given.
+
+An explicit calculation can use `calculator` even when the reply policy would otherwise treat a one-digit expression as having no topic. Worded arithmetic (`times`, `minus`, `plus`, `divided by`) and "how many minutes is a quarter of an hour?" are calculations. A plan whose shape depends on the current weekend or month can read `current_datetime`. A generic Saturday template, a greeting, or an opinion about a day does not. That routing is only on the tool and thinking paths. With `--tools` off, the official reply policy is unchanged.
 
 ## Visible replies
 

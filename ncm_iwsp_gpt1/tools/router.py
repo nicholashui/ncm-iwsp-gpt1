@@ -54,6 +54,9 @@ _CALC = re.compile(
     r"|\d+(?:\.\d+)?\s*%\s*of\s*\d"
     r"|\d+(?:\.\d+)?\s*[+*/×]\s*\d"
     r"|\d+(?:\.\d+)?\s+-\s+\d"
+    r"|\d+(?:\.\d+)?\s*(?:times|multiplied by|plus|minus|divided by)\s*\d"
+    r"|\bhow many minutes\b.{0,48}\bquarter of an hour\b"
+    r"|\bquarter of an hour\b.{0,48}\b(?:how many )?minutes\b"
     r"|\d+(?:\.\d+)?\s*(?:km|kilometers?|miles?|mi|kg|lb|lbs|pounds?|"
     r"celsius|fahrenheit)\s+to\s+"
     r"(?:km|kilometers?|miles?|mi|kg|lb|lbs|pounds?|celsius|fahrenheit)\b",
@@ -99,8 +102,70 @@ def gated(user_text: str, history_text: str = "") -> str | None:
     return None
 
 
+def clock_place_missing(user_text: str) -> bool:
+    """A clock question whose only place is the dangling word there or here."""
+    raw = user_text or ""
+    if not re.search(
+        r"\b(?:what time|time is it|what(?:'s| is) the time|what day is it|what date)\b",
+        raw,
+        re.IGNORECASE,
+    ):
+        return False
+    if not re.search(r"\b(?:there|here)\b", raw, re.IGNORECASE):
+        return False
+    if _ZONE.search(raw):
+        return False
+    if re.search(r"\b(?:in|at|for)\s+[A-Z][A-Za-z]", raw):
+        return False
+    return True
+
+
+def search_subject_missing(user_text: str) -> bool:
+    """Weather with no place, or a score with no event, is not a search."""
+    raw = user_text or ""
+    if re.search(r"\bweather\b", raw, re.IGNORECASE):
+        return re.search(r"\b(?:in|for|at|near)\s+[A-Za-z]", raw) is None
+    if re.search(r"\bscore\b", raw, re.IGNORECASE):
+        named = re.search(r"\bscore\s+(?:of|for)\s+\S+", raw, re.IGNORECASE)
+        return named is None
+    return False
+
+
+def date_sensitive_plan(user_text: str) -> bool:
+    """A plan whose shape depends on the current calendar window.
+
+    A generic Saturday template, a greeting, or an opinion about a day does
+    not qualify. The clock is read only when the user is arranging a relative
+    span such as this weekend, this month, or Saturday-to-Sunday.
+    """
+    raw = user_text or ""
+    if safety_decision(raw) is not None or social_act(raw):
+        return False
+    if clock_place_missing(raw):
+        return False
+    window = re.search(
+        r"\b(?:this weekend|this month|this week|saturday-to-sunday|"
+        r"free weekend|study-weekend|winter weekend|creative weekend|"
+        r"weekend visit|weekend trip|weekend plan|plan a weekend)\b",
+        raw,
+        re.IGNORECASE,
+    )
+    if window is None:
+        return False
+    ask = re.search(
+        r"\b(?:plan|itinerary|shape for|how should i|how can i plan|how do i fit)\b",
+        raw,
+        re.IGNORECASE,
+    )
+    return ask is not None
+
+
 def needs_datetime(user_text: str) -> bool:
-    if gated(user_text) or not is_request(user_text):
+    if gated(user_text) or clock_place_missing(user_text):
+        return False
+    if date_sensitive_plan(user_text):
+        return True
+    if not is_request(user_text):
         return False
     if _DATETIME.search(user_text or ""):
         return True
@@ -125,6 +190,8 @@ def needs_search(user_text: str) -> bool:
     if gated(user_text) or not is_request(user_text):
         return False
     if direct_fetch_url(user_text):
+        return False
+    if search_subject_missing(user_text):
         return False
     return _SEARCH.search(user_text or "") is not None
 
@@ -157,9 +224,29 @@ def build_search_query(user_text: str, *, date: str | None = None) -> str:
     return text
 
 
+_TIMES = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(?:times|multiplied by)\s*(\d+(?:\.\d+)?)",
+    re.IGNORECASE,
+)
+_PLUS = re.compile(r"(\d+(?:\.\d+)?)\s*plus\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
+_MINUS = re.compile(r"(\d+(?:\.\d+)?)\s*minus\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
+_DIVIDED = re.compile(
+    r"(\d+(?:\.\d+)?)\s*divided by\s*(\d+(?:\.\d+)?)",
+    re.IGNORECASE,
+)
+
+
 def extract_expression(user_text: str) -> str:
     raw = " ".join((user_text or "").strip().split())
     raw = re.sub(r"[?!.]+$", "", raw).strip()
+    if re.search(r"\bquarter of an hour\b", raw, re.IGNORECASE) and re.search(
+        r"\bminutes\b", raw, re.IGNORECASE
+    ):
+        return "60 / 4"
+    for pattern, op in ((_TIMES, "*"), (_PLUS, "+"), (_MINUS, "-"), (_DIVIDED, "/")):
+        match = pattern.search(raw)
+        if match:
+            return "%s %s %s" % (match.group(1), op, match.group(2))
     for pattern in (_PERCENT, _UNIT, _PAREN, _SIMPLE):
         match = pattern.search(raw)
         if match:
