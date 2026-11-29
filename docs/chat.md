@@ -10,7 +10,7 @@ The default path needs a prefix-head checkpoint. Without `--prefix-head`, chat s
 
 1. GPT-2 BPE encodes the line. `"How are you?"` is four tokens: `How`, ` are`, ` you`, `?` (ids 2437, 389, 345, 30). A longer line is truncated to the context (512 on `configs/target.yaml`, 32 on `configs/gpt1_data.yaml`). The tokens are not repeated to fill the context, and they are not padded.
 2. The frozen tokenizer `encoder.wte` embeds those tokens. No tokenizer position is added. The prefix head adds its own positions `0 .. T-1`, attention-pools them, and produces logits over the level-0 codebook (4096 on the target config, 64 on the small config).
-3. Chat samples one level-0 code from that distribution. `temperature` 0 is argmax. `top_k` 0 and `top_p` 1 leave the distribution untruncated. The same knobs apply to the finer codes.
+3. Chat samples one level-0 code from that distribution. `temperature` 0 is argmax. `top_k` 0 and `top_p` 1 leave the distribution untruncated. The same scalar applies to the finer codes unless a level schedule is set. Index 0 of that schedule is the coarsest concept (NCM level 0), not the bottom residual. Official chat leaves the schedule off, so every level stays at the scalar temperature.
 4. On the phase-1 configs, the generator prefix is `<|endoftext|>`, repeated `prefix_len` times. Both of those configs use `prefix_len` 1. `NextConceptGenerator.generate` samples levels 1..K-1 from the sampled level-0 code and that prefix.
 5. `decode_logits(...).argmax` and `pretok.decode` turn the code grid into text. Pad and end-of-text ids are removed.
 

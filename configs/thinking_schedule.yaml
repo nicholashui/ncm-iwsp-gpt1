@@ -1,0 +1,10 @@
+name: thinking-v1-example
+# NCM level 0 is the coarsest concept (1 cell on the 512-token window).
+# The last temperature is the finest residual (512 cells, not 529).
+# "Top" means this coarse end. "Bottom" means the fine end, not level 0.
+# Official chat does not load this file. Temperature 0 stays argmax.
+coarse_temperature: 0.2
+fine_temperature: 0.75
+interpolation: linear_level_index
+# Optional explicit override. Its length must equal the session's level count.
+# temperatures: [0.2, 0.225, 0.75]

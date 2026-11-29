@@ -144,6 +144,8 @@ python -m ncm_iwsp_gpt1 train-prefix-level0-dialogue --config configs/target_pha
 
 The planner is TinyLlama/TinyLlama-1.1B-Chat-v1.0 (Apache-2.0). Download it separately with `python -m ncm_iwsp_gpt1.download_planner`. Do not commit those weights. Paths are flags or `NCM_TOKENIZER`, `NCM_FINETUNE`, `NCM_PREFIX_HEAD`, and `NCM_PLANNER_DIR`. See [`docs/official_chat.md`](docs/official_chat.md) and `scripts/official_chat.sh`.
 
+Two optional Model N 0.2 previews stay off unless requested, and they do not retitle this release. `--tools` is the read-only tool loop ([`docs/tool_use.md`](docs/tool_use.md), `scripts/tool_chat.sh`). `--thinking` is hierarchical thinking on that same tool interface ([`docs/thinking.md`](docs/thinking.md), `scripts/thinking_chat.sh`). `scripts/official_chat.sh` passes neither flag. `MODEL_NAME` stays Model N 0.1.
+
 ## 安裝
 
 在專案根目錄建一個本地 `.venv`。它已經在 `.gitignore` 裡，不要提交。先用這個 venv 的 Python 裝 PyTorch，再裝 `requirements.txt`。下面的 CPU index 是通用文件。有 NVIDIA GPU 的機器請改裝與驅動相符的 CUDA wheel（見 [pytorch.org](https://pytorch.org)），然後同樣裝 `requirements.txt`。

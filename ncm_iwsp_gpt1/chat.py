@@ -36,6 +36,7 @@ from ncm_iwsp_gpt1.dialogue import (
     render_transcript,
     slice_reply,
 )
+from ncm_iwsp_gpt1.thinking_schedule import ScheduleError, parse_level_temperatures
 from ncm_iwsp_gpt1.prefix_level0 import (
     PREFIX_LEVEL0_FORMAT,
     PrefixLevel0Error,
@@ -187,6 +188,10 @@ class ChatSession:
         self.assistant_marker = "Assistant"
         self.system_marker = "System"
         self.max_reply_tokens = 0
+        # None broadcasts self.temperature. A list includes level 0 at index 0.
+        self.level_temperatures = None
+        self.thinking = False
+        self.last_thinking = None
 
     def reply(self, text: str) -> dict:
         """Sample level 0 for ``text``, then finer codes, and decode one window."""
@@ -346,7 +351,7 @@ class ChatSession:
         embeddings = embed_prompt_tokens(self.vqvae.encoder.wte, token_ids)
         lengths = torch.tensor([int(token_ids.shape[1])], dtype=torch.long, device=self.device)
         logits = self.prefix_head(embeddings, lengths)
-        draw = sample_logits(logits, self.temperature, self.top_k, self.top_p)
+        draw = sample_logits(logits, self._temperature_at(0), self.top_k, self.top_p)
         return draw.reshape(1, self.level0_len)
 
     def _level0_from_unigram(self) -> torch.Tensor:
@@ -355,8 +360,17 @@ class ChatSession:
         if self.level0_len != 1:
             raise ChatError("the unigram baseline draws a single level-0 code")
         logits = torch.log(self.unigram_probs.clamp_min(1e-12)).view(1, -1)
-        draw = sample_logits(logits, self.temperature, self.top_k, self.top_p)
+        draw = sample_logits(logits, self._temperature_at(0), self.top_k, self.top_p)
         return draw.reshape(1, self.level0_len)
+
+    def _temperature_at(self, index: int) -> float:
+        """Temperature for one VQ level. Index 0 is the coarsest concept."""
+        table = self.level_temperatures
+        if not table:
+            return float(self.temperature)
+        if index < 0 or index >= len(table):
+            raise ChatError("level temperature index is outside the schedule")
+        return float(table[index])
 
     def _generator_prefix(self, prompt_ids: list[int]):
         """Phase 1 fills end-of-text. Phase 2 places the prompt in the prefix."""
@@ -376,6 +390,7 @@ class ChatSession:
             temperature=self.temperature,
             top_k=self.top_k,
             top_p=self.top_p,
+            level_temperatures=self.level_temperatures,
         )
         return self.vqvae.decode_logits(codes).argmax(dim=-1)[0]
 
@@ -401,6 +416,9 @@ def open_session(
     unigram_max_windows: int = 256,
     dialogue: bool = False,
     max_reply_tokens: int = 0,
+    level_temperatures=None,
+    thinking: bool = False,
+    thinking_schedule=None,
 ) -> ChatSession:
     """Build the modules, optionally load weights, and move them to ``device``.
 
@@ -410,6 +428,16 @@ def open_session(
     """
     _check_sampling(temperature, top_k, top_p, seed)
     _check_weight_flags(checkpoint, tokenizer_path, generator_path, finetune_path)
+    try:
+        resolved_temperatures = _resolve_level_temperatures(
+            cfg,
+            temperature,
+            level_temperatures,
+            thinking=thinking,
+            thinking_schedule=thinking_schedule,
+        )
+    except ScheduleError as exc:
+        raise ChatError(str(exc)) from exc
     source, prefix_head_path, packed_path, head_blob = _check_level0_request(
         cfg, prefix_head_path, level0_source, packed_path, unigram_max_windows
     )
@@ -520,6 +548,8 @@ def open_session(
         session.assistant_marker = dialogue_settings_block["assistant_marker"]
         session.system_marker = dialogue_settings_block["system_marker"]
         session.max_reply_tokens = int(max_reply_tokens)
+    session.level_temperatures = resolved_temperatures
+    session.thinking = bool(thinking)
     return session
 
 
@@ -567,6 +597,12 @@ def startup_message(session: ChatSession) -> str:
             f"top_p={session.top_p:g}"
         ),
     ]
+    if getattr(session, "thinking", False) and session.level_temperatures:
+        lines.append(
+            "thinking=on coarse_temperature=%g fine_temperature=%g "
+            "(level 0 is the coarsest concept, not the bottom residual)"
+            % (session.level_temperatures[0], session.level_temperatures[-1])
+        )
     if session.prefix_warning:
         lines.append(session.prefix_warning)
     if session.weights_label == "init":
@@ -873,6 +909,36 @@ def pack_prompt_window(pretok, text: str, context_length: int) -> dict:
         "encoded_pad": sum(token == pad for token in window),
         "context_length": context_length,
     }
+
+
+def _resolve_level_temperatures(cfg, temperature, level_temperatures, *, thinking, thinking_schedule):
+    """Length-K table. Index 0 is the coarsest level. Official chat is all zeros."""
+    levels = cfg.get("tokenizer", {}).get("levels") or []
+    count = len(levels)
+    if count < 2:
+        raise ScheduleError("the config needs at least two VQ levels")
+    if isinstance(level_temperatures, (list, tuple)):
+        if thinking_schedule:
+            raise ScheduleError("pass either level_temperatures or thinking_schedule")
+        values = [float(value) for value in level_temperatures]
+        scalar = float(temperature)
+        broadcast = all(abs(value - scalar) <= 1e-9 for value in values)
+        if scalar != 0.0 and (bool(thinking) or not broadcast):
+            raise ScheduleError(
+                "a non-zero temperature cannot be combined with a level schedule or thinking"
+            )
+        return parse_level_temperatures(
+            ",".join(str(value) for value in values),
+            count,
+            scalar=0.0,
+        )
+    return parse_level_temperatures(
+        level_temperatures,
+        count,
+        scalar=float(temperature),
+        schedule_path=thinking_schedule,
+        thinking=bool(thinking),
+    )
 
 
 def _check_sampling(temperature, top_k, top_p, seed) -> None:
