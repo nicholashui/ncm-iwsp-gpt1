@@ -65,6 +65,8 @@ def test_rejections(tmp_path):
 _TRAINING_MODULES = (
     "ncm_iwsp_gpt1/finetune.py",
     "ncm_iwsp_gpt1/prefix_level0.py",
+    # Model N 0.2 continual pre-training of a TinyLlama copy. Not the writer loop.
+    "ncm_iwsp_gpt1/infini_pretrain.py",
 )
 
 

@@ -231,6 +231,34 @@ def add_parser_arguments(parser: argparse.ArgumentParser) -> None:
             "Official chat does not load one unless this flag or --thinking is set."
         ),
     )
+    parser.add_argument(
+        "--infini-attention",
+        action="store_true",
+        help=(
+            "Model N 0.2 only. Replace planner attention with Infini-attention. "
+            "Default off. Official Model N 0.1 does not set this."
+        ),
+    )
+    parser.add_argument(
+        "--infini-segment-len",
+        type=int,
+        default=2048,
+        help="Model N 0.2 local segment length. Used only with --infini-attention.",
+    )
+    parser.add_argument(
+        "--infini-update",
+        choices=("linear", "linear+delta"),
+        default="linear",
+        help="Model N 0.2 compressive-memory update. Used only with --infini-attention.",
+    )
+    parser.add_argument(
+        "--infini-checkpoint",
+        default=None,
+        help=(
+            "Model N 0.2 Infini checkpoint to read. "
+            "Do not point this at the official TinyLlama weight file."
+        ),
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -291,6 +319,21 @@ def execute(args) -> int:
     from ncm_iwsp_gpt1.config import load_config
 
     planner, planner_tok = load_planner(planner_dir, device=str(args.planner_device))
+    if bool(getattr(args, "infini_attention", False)):
+        from ncm_iwsp_gpt1.infini_llama import attach_infini_planner
+
+        planner = attach_infini_planner(
+            planner,
+            segment_len=int(getattr(args, "infini_segment_len", 2048)),
+            update_rule=str(getattr(args, "infini_update", "linear")),
+            checkpoint=getattr(args, "infini_checkpoint", None),
+        )
+        print(
+            "INFINI_ATTENTION=on segment_len=%s update=%s"
+            % (getattr(args, "infini_segment_len", 2048), getattr(args, "infini_update", "linear")),
+            file=sys.stderr,
+            flush=True,
+        )
     cfg = load_config(args.config)
     from ncm_iwsp_gpt1.thinking_schedule import ScheduleError, parse_level_temperatures
 

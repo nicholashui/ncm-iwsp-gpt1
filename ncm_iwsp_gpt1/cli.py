@@ -672,6 +672,46 @@ def build_parser() -> argparse.ArgumentParser:
     finetune_dialogue.add_argument("--no-checkpointing", action="store_true")
     finetune_dialogue.add_argument("--no-chunked-attn", action="store_true")
     finetune_dialogue.set_defaults(func=_cmd_finetune_dialogue)
+
+    infini = sub.add_parser(
+        "infini-pretrain",
+        help="Model N 0.2 continual pre-training of a TinyLlama copy with Infini-attention",
+        description=(
+            "Read TinyLlama 1.1B Chat and write a new Model N 0.2 directory. "
+            "Does not modify Model N 0.1 artifacts or the official TinyLlama weight file. "
+            "The default corpus is PG19. This command does not submit a Kaggle job "
+            "and does not publish weights."
+        ),
+    )
+    infini.add_argument("--source", default=None, help="local TinyLlama directory, read-only")
+    infini.add_argument("--model-id", default=None, help="Hugging Face id when --source is omitted")
+    infini.add_argument("--out", required=True, help="new Model N 0.2 output directory")
+    infini.add_argument("--dataset-id", default="emozilla/pg19")
+    infini.add_argument("--text-dir", default=None, help="local public-domain .txt files instead of a dataset id")
+    infini.add_argument("--split", default="train")
+    infini.add_argument("--segment-len", type=int, default=512)
+    infini.add_argument("--seq-len", type=int, default=2048)
+    infini.add_argument("--batch-size", type=int, default=1)
+    infini.add_argument("--grad-accum", type=int, default=4)
+    infini.add_argument("--max-steps", type=int, default=200)
+    infini.add_argument("--lr", type=float, default=1e-4)
+    infini.add_argument("--warmup-steps", type=int, default=20)
+    infini.add_argument("--weight-decay", type=float, default=0.0)
+    infini.add_argument("--max-hours", type=float, default=9.0)
+    infini.add_argument("--reserve-minutes", type=float, default=20.0)
+    infini.add_argument("--update-rule", default="linear", choices=("linear", "linear+delta"))
+    infini.add_argument("--gate-init", type=float, default=-5.0)
+    infini.add_argument("--log-every", type=int, default=1)
+    infini.add_argument("--save-every", type=int, default=25)
+    infini.add_argument("--grad-clip", type=float, default=1.0)
+    infini.add_argument("--device", default="auto")
+    infini.add_argument("--seed", type=int, default=0)
+    infini.add_argument("--resume", default="auto")
+    infini.add_argument("--max-docs", type=int, default=0)
+    infini.add_argument("--no-segment-checkpoint", action="store_true")
+    infini.add_argument("--dry-plan", action="store_true")
+    infini.add_argument("--confirm", action="store_true")
+    infini.set_defaults(func=_cmd_infini_pretrain)
     return parser
 
 
@@ -1049,6 +1089,79 @@ def _cmd_train_prefix_level0_dialogue(args) -> int:
     except PrefixLevel0Error as exc:
         raise SystemExit(str(exc)) from exc
     print(json.dumps(summary, indent=2))
+    return 0
+
+
+def _cmd_infini_pretrain(args) -> int:
+    from ncm_iwsp_gpt1.infini_pretrain import (
+        BASE_MODEL_ID,
+        InfiniPretrainError,
+        describe_infini_run,
+        run_infini_pretrain,
+    )
+
+    options = {
+        "segment_len": args.segment_len,
+        "seq_len": args.seq_len,
+        "batch_size": args.batch_size,
+        "grad_accum": args.grad_accum,
+        "max_steps": args.max_steps,
+        "lr": args.lr,
+        "warmup_steps": args.warmup_steps,
+        "weight_decay": args.weight_decay,
+        "max_hours": args.max_hours,
+        "reserve_minutes": args.reserve_minutes,
+        "update_rule": args.update_rule,
+        "gate_init": args.gate_init,
+        "dataset_id": args.dataset_id,
+        "text_dir": args.text_dir,
+        "source": args.source or args.model_id or BASE_MODEL_ID,
+        "out_dir": args.out,
+    }
+    if args.dry_plan:
+        try:
+            print(json.dumps(describe_infini_run(options), indent=2))
+        except InfiniPretrainError as exc:
+            raise SystemExit(str(exc)) from exc
+        return 0
+    if not args.confirm:
+        raise SystemExit(
+            "Pass --confirm after checking that --out is a new Model N 0.2 directory. "
+            "This command does not modify Model N 0.1 and does not publish weights."
+        )
+    source = args.source or args.model_id or BASE_MODEL_ID
+    try:
+        report = run_infini_pretrain(
+            source,
+            args.out,
+            confirm=True,
+            dataset_id=args.dataset_id,
+            text_dir=args.text_dir,
+            split=args.split,
+            segment_len=args.segment_len,
+            seq_len=args.seq_len,
+            batch_size=args.batch_size,
+            grad_accum=args.grad_accum,
+            max_steps=args.max_steps,
+            lr=args.lr,
+            warmup_steps=args.warmup_steps,
+            weight_decay=args.weight_decay,
+            max_hours=args.max_hours,
+            reserve_minutes=args.reserve_minutes,
+            update_rule=args.update_rule,
+            gate_init=args.gate_init,
+            log_every=args.log_every,
+            save_every=args.save_every,
+            grad_clip=args.grad_clip,
+            device=args.device,
+            seed=args.seed,
+            resume=args.resume,
+            checkpoint_segments=not args.no_segment_checkpoint,
+            max_docs=args.max_docs or None,
+        )
+    except InfiniPretrainError as exc:
+        raise SystemExit(str(exc)) from exc
+    print(json.dumps(report, indent=2))
     return 0
 
 

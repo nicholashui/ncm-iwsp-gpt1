@@ -81,3 +81,11 @@ Level 0 is the coarsest concept (one cell), not the bottom. The finest residual 
 Thinking then runs three semantic stages — concept, structure, and wording — not one written stage per VQ level. The concept stage stops when a greeting, refusal, or clarification is enough, and it decides whether one of the existing read-only tools is needed. The structure stage forms the query, URL, expression, or timezone. The wording stage synthesizes. A wrong concept rolls up instead of adding detail under that concept. The frozen planner call stays greedy at temperature 0. Stage temperatures are recorded separately from the VQ table. Traces are not written into residual codes and are not shown in the reply.
 
 `scripts/thinking_chat.sh` is an optional wrapper that adds `--thinking`. It reuses the tool loop from `docs/tool_use.md`. Search and fetch stay on fixtures unless a backend is injected. No live search vendor is registered. See `docs/thinking.md`.
+
+## Optional Infini-attention (Model N 0.2)
+
+Infini-attention is off unless `--infini-attention` is passed. `scripts/official_chat.sh` does not pass that flag. With it off, the planner is the unchanged TinyLlama attention stack. The package display name stays Model N 0.1.
+
+The option replaces planner multi-head attention with segment-local causal attention plus a fixed-size compressive memory. It does not train the frozen generator. Weights for a trained copy live under a `model-n-0.2-infini` directory and are loaded with `--infini-checkpoint`. Do not point that training output at the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`).
+
+`scripts/infini_chat.sh` is an optional wrapper that adds `--infini-attention`. Training notes for a Kaggle T4 session are in `docs/model_n_0_2_infini.md`.
