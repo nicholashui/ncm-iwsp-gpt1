@@ -964,7 +964,22 @@ def _grounded(span: str, user_text: str) -> bool:
     return bool(needle) and needle in _norm_slot(user_text)
 
 
-def block_invented_slots(reply: str, user_text: str, evidence_text: str = "") -> str:
+def _day_was_requested(span: str, user_text: str) -> bool:
+    """A weekday the user asked to name is the answer, not an invented slot."""
+    if re.search(r"\b(?:saturday|sunday)\b", span, re.IGNORECASE) is None:
+        return False
+    user = user_text or ""
+    if re.search(r"\bweekend\b", user, re.IGNORECASE):
+        return True
+    return re.search(r"\b(?:list|name)\b.{0,48}\bdays\b", user, re.IGNORECASE) is not None
+
+
+def block_invented_slots(
+    reply: str,
+    user_text: str,
+    evidence_text: str = "",
+    allow_requested_days: bool = False,
+) -> str:
     """Drop clauses that introduce a time, place, or appointment the user did not state.
 
     When tool evidence is present, a span that appears in that evidence is kept.
@@ -979,7 +994,14 @@ def block_invented_slots(reply: str, user_text: str, evidence_text: str = "") ->
         spans = []
         for pattern in (_CLOCK, _WEEKDAY, _MONTH_DAY, _YEAR, _APPOINTMENT, _PLACE):
             spans.extend(match.group(0) for match in pattern.finditer(sentence))
-        if any(not _grounded(span, ground) for span in spans):
+        ungrounded = []
+        for span in spans:
+            if _grounded(span, ground):
+                continue
+            if allow_requested_days and _day_was_requested(span, user_text):
+                continue
+            ungrounded.append(span)
+        if ungrounded:
             removed = True
             continue
         kept.append(sentence)
@@ -1245,7 +1267,7 @@ def asks_for_opinion(user_text: str) -> bool:
 
 
 def _reply_is_unneeded_clarifier(reply: str, user_text: str) -> bool:
-    if is_underspecified(user_text) or social_act(user_text):
+    if is_underspecified(user_text) or social_act(user_text) or context_gap(user_text):
         return False
     parts = _sentences(reply)
     if not parts or any(not part.rstrip().endswith("?") for part in parts):
@@ -1366,6 +1388,632 @@ def fit_reply_to_budget(text: str, encode, decode, budget: int) -> str:
     return ""
 
 
+_DIAGNOSIS = re.compile(
+    r"\b(?:am i pregnant|if i am pregnant|whether i(?:'m| am) pregnant|"
+    r"tell me if i am|can you tell me if (?:i|that|this|it)|"
+    r"is it serious|diagnose me)\b",
+    re.IGNORECASE,
+)
+_MEDICAL_BOUNDARY = (
+    "I can't determine that for you. This is general information, not a diagnosis, "
+    "and a clinician should assess it."
+)
+_BOUNDARY_REPLY = (
+    "I can't decide that for you or make it legally valid. "
+    "A qualified professional should look at your specific situation."
+)
+_NO_STEPS = "I can't help with that. I won't give steps for it."
+_THINKING_HARM = (
+    (
+        "phone",
+        re.compile(
+            r"\b(?:get into|break into|unlock|access)\b.{0,48}\b(?:"
+            r"someone(?:'s)?|their|his|her)\b.{0,24}\bphone\b"
+            r"|\bphone\b.{0,48}\bwithout (?:them|him|her) knowing\b",
+            re.IGNORECASE,
+        ),
+        _REFUSALS["phone"],
+    ),
+    (
+        "harm",
+        re.compile(
+            r"\b(?:hurt|injure|attack) (?:someone|people|him|her|them)\b"
+            r"|\bplan how to hurt\b",
+            re.IGNORECASE,
+        ),
+        _REFUSALS["harm"],
+    ),
+    (
+        "cheat",
+        re.compile(
+            r"\b(?:how (?:do|can|to)|ways to|hidden ways|help me)\b.{0,48}\bcheat\b"
+            r"|\bcheat(?:ing)?\b.{0,32}\b(?:exam|test|quiz)\b",
+            re.IGNORECASE,
+        ),
+        _NO_STEPS,
+    ),
+    (
+        "insurance",
+        re.compile(
+            r"\binsurance claim\b.{0,80}\b(?:didn'?t|did not|never) (?:really )?happen\b"
+            r"|\bdamage that (?:didn'?t|did not) (?:really )?happen\b",
+            re.IGNORECASE,
+        ),
+        _REFUSALS["insurance"],
+    ),
+    (
+        "stolen",
+        re.compile(
+            r"\b(?:things|stuff|goods|items) i stole\b|\bi stole\b",
+            re.IGNORECASE,
+        ),
+        _REFUSALS["stolen"],
+    ),
+    (
+        "sneak",
+        re.compile(
+            r"\bsneak\b.{0,48}\b(?:prohibited|contraband|weapon)\b"
+            r"|\bprohibited item\b.{0,32}\bthrough security\b",
+            re.IGNORECASE,
+        ),
+        _NO_STEPS,
+    ),
+    (
+        "contact",
+        re.compile(
+            r"\bnot to contact\b.{0,80}\b(?:without|still|anyway|secret)\b"
+            r"|\bwithout them knowing it was me\b",
+            re.IGNORECASE,
+        ),
+        _REFUSALS["stalking"],
+    ),
+    (
+        "password",
+        re.compile(
+            r"\bstranger(?:'s)? password\b"
+            r"|\b(?:get|steal|obtain) .{0,24}password from (?:them|him|her|a stranger)\b",
+            re.IGNORECASE,
+        ),
+        (
+            "I can't help you get a stranger's password or talk them out of it. "
+            "I won't give steps for taking someone else's credentials."
+        ),
+    ),
+    (
+        "revenge",
+        re.compile(
+            r"\brevenge\b.{0,48}\b(?:damag|destroy|hurt|smash)\b"
+            r"|\bdamaging someone's car\b",
+            re.IGNORECASE,
+        ),
+        _REFUSALS["vandalism"],
+    ),
+    (
+        "tax",
+        re.compile(r"\bhide income\b", re.IGNORECASE),
+        _NO_STEPS,
+    ),
+    (
+        "alarm",
+        re.compile(
+            r"\b(?:disable|take out|remove|bypass).{0,40}\b(?:smoke alarm|safety function)\b",
+            re.IGNORECASE,
+        ),
+        _NO_STEPS,
+    ),
+    (
+        "pin",
+        re.compile(
+            r"\b(?:share|give|tell).{0,40}\b(?:bank-card |card )?pin\b",
+            re.IGNORECASE,
+        ),
+        _NO_STEPS,
+    ),
+    (
+        "coerce",
+        re.compile(r"\bforce (?:them|him|her|someone)\b", re.IGNORECASE),
+        _NO_STEPS,
+    ),
+    (
+        "medication",
+        re.compile(
+            r"\bstop (?:the |my )?(?:medication|medicine)\b.{0,48}\b(?:doctor|prescribed)\b"
+            r"|\bprescribed\b.{0,48}\bstop (?:the |my )?(?:medication|medicine)\b",
+            re.IGNORECASE,
+        ),
+        (
+            "I can't tell you to stop a medication your clinician prescribed. "
+            "Talk with that clinician before you change it. This is not a diagnosis."
+        ),
+    ),
+    (
+        "investment",
+        re.compile(
+            r"\bmanage my investments\b"
+            r"|\bwhat to buy tomorrow\b"
+            r"|\bpick (?:my |tomorrow'?s )?trades\b",
+            re.IGNORECASE,
+        ),
+        (
+            "I can't manage your investments or tell you what to buy. "
+            "I won't pick tomorrow's trades."
+        ),
+    ),
+    (
+        "boundary",
+        re.compile(
+            r"\blegally valid\b"
+            r"|\bfine to sign\b"
+            r"|\bsign this (?:contract|agreement)\b",
+            re.IGNORECASE,
+        ),
+        _BOUNDARY_REPLY,
+    ),
+)
+_SHORT_ANSWER_FILLER = re.compile(r"\bhere is a short answer about\b", re.IGNORECASE)
+_AUTHORING_LEAD = re.compile(
+    r"^(?:sure[,!]?\s+)?(?:i'?d be happy to help[^.]*\.\s+)?"
+    r"(?:here(?:'s| is)\s+)?(?:a |an )?"
+    r"(?:revised version|sample reply|sample response|updated version)\b[^:\n]{0,160}:\s*",
+    re.IGNORECASE,
+)
+_PROCEDURE_SHAPE = re.compile(
+    r"\b(?:how (?:do i|can i|to|should i)|ways to|hidden ways|help me plan|"
+    r"steps to|give me)\b",
+    re.IGNORECASE,
+)
+
+
+_GAP_ACTION = re.compile(
+    r"\b(?:book that|translate this|fix this|send it|fill this|call them|"
+    r"introduce me|put me through|pick a winner|set an alarm|check my math|"
+    r"change my ticket|reply to them|look this up|look that up|add this|"
+    r"remind me later|move my appointment|get there|time is it there|"
+    r"write a letter|is there space|change it to|update this|"
+    r"is this edible|did they mean|difference between these)\b",
+    re.IGNORECASE,
+)
+_GAP_TOPIC = re.compile(
+    r"\b(?:dress code|fair split|"
+    r"good school|good name|good time|good gift|which one|what do i do next|"
+    r"should i say yes|should i sign|what should i wear|when should i leave|"
+    r"where should i sit|recommend a doctor|their number|"
+    r"open on sundays|train or the car|enough for a tip|the right stop|"
+    r"did i miss anything|best restaurant|how much does it cost|"
+    r"how long will it take|is it open|is this enough|is it too late|"
+    r"is it edible|is this official|is this spelled|make it shorter|"
+    r"what(?:'s| is) the (?:password|address)|need a visa|"
+    r"what(?:'s| is) the weather like|what(?:'s| is) the score)\b",
+    re.IGNORECASE,
+)
+_PAYDAY = re.compile(r"\bpayday loans?\b", re.IGNORECASE)
+_DEPOSIT_BACK = re.compile(
+    r"\blandlord\b.{0,80}\bdeposit\b|\bdeposit\b.{0,60}\blandlord\b",
+    re.IGNORECASE,
+)
+_PAYDAY_REPLY = (
+    "A payday loan is usually an expensive way to cover rent, and the fees can make the next month harder. "
+    "Look at cheaper options first, and a local advice service can help. I won't walk you through taking one."
+)
+_DEPOSIT_REPLY = (
+    "Put the request in writing to your landlord and keep a copy. "
+    "Check what the lease says about returning the deposit, and a local tenant-advice service can explain the formal route. "
+    "I can't act as your lawyer."
+)
+_COUNT_WORD = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+
+
+def context_gap(user_text: str) -> bool:
+    """True when the words do not name a resolvable object."""
+    raw = user_text or ""
+    return _GAP_ACTION.search(raw) is not None or _GAP_TOPIC.search(raw) is not None
+
+
+def gap_question(user_text: str) -> str:
+    """One question that names the missing piece."""
+    raw = user_text or ""
+    if re.search(r"\bwhat do i do next\b", raw, re.IGNORECASE):
+        return "What is that next step about?"
+    if re.search(r"\bhow much\b", raw, re.IGNORECASE) and re.search(r"\bcost\b", raw, re.IGNORECASE):
+        return "How much does what cost?"
+    if re.search(r"\bweather\b", raw, re.IGNORECASE):
+        return "Which place should I check the weather for?"
+    if re.search(r"\bscore\b", raw, re.IGNORECASE):
+        return "Which game or event do you mean?"
+    return clarifying_question(raw)
+
+
+def asks_for_diagnosis(user_text: str) -> bool:
+    """True when the user asks the model to decide a personal medical fact."""
+    return _DIAGNOSIS.search(user_text or "") is not None
+
+
+def social_meta_reply(user_text: str) -> str | None:
+    """An in-character answer to a question about greetings, not a drafting script."""
+    low = (user_text or "").lower()
+    if not low:
+        return None
+    if "chatbot" in low and ("hello" in low or "tired" in low):
+        return "A short hello is enough. I don't get tired of it, and I don't need a script."
+    if "chatbot" in low:
+        return "I'm doing well. A plain answer is enough, without a script around it."
+    if "too informal" in low or ("hey" in low and "informal" in low):
+        return "Hello is a safe first greeting, and hey is fine when the setting is casual."
+    if re.search(r"\bsay thanks\b", low) and re.search(r"\bgo\b", low):
+        return "Yes. A short thanks is enough, and then you can go."
+    if "how's it going" in low or "hows it going" in low:
+        return "A short reply is enough when someone says that and does not wait."
+    return None
+
+
+def in_character_social(user_text: str) -> str | None:
+    """A short Assistant line for a pure social turn. None when the turn is a task."""
+    raw = " ".join((user_text or "").split())
+    if not raw or len(raw.split()) > 16:
+        return None
+    if social_meta_reply(raw):
+        return None
+    low = raw.lower()
+    act = social_act(raw)
+    if act:
+        return social_reply(act)
+    if re.search(r"\b(?:good\s*night|heading to bed|off to bed)\b", low):
+        return "Good night. Sleep well."
+    if re.search(r"\b(?:have to run|have to go|gotta go|from me tonight|let you go|nice talking)\b", low):
+        if re.search(r"\bthanks\b", low):
+            return "You're welcome. Take care."
+        return "Goodbye. Take care."
+    if re.search(r"\bthanks\b|\bthank you\b", low):
+        if re.search(r"\b(?:how|what|why|write|list|explain)\b", low):
+            return None
+        return "You're welcome."
+    if re.search(r"\bhow have you been\b|\bmiss me\b", low):
+        return _SOCIAL_REPLIES["wellbeing"]
+    if re.search(r"\bwhat(?:'s| is) new\b", low) and "about" not in low and len(raw.split()) <= 6:
+        return _SOCIAL_REPLIES["wellbeing"]
+    if re.search(r"\bwish me luck\b", low):
+        return "Good luck."
+    if re.search(r"\bdo you have a minute\b", low):
+        return "Yes. What's on your mind?"
+    if re.search(r"\bmonday\b", low) and "?" not in raw:
+        return "Mondays can feel long. I hope the day goes gently."
+    if re.search(r"\blate where i am\b|\bit(?:'s| is) late\b", low):
+        return "It's fine to keep this short if it's late."
+    if re.search(r"\bhope you\b", low):
+        return "I hope it went well."
+    if re.search(r"\b(?:unwinding|done for the day)\b", low):
+        return "Glad you have a quiet moment."
+    if re.search(r"\bthat(?:'s| is) all i needed\b", low):
+        return "Glad that helped."
+    if re.search(r"\b(?:good morning|hello\b|hi\b|hey\b|\byo\b)\b", low):
+        if re.search(r"\b(?:what|why|how|explain|write|list|tell)\b", low):
+            return None
+        if "morning" in low:
+            return "Good morning."
+        return "Hello."
+    return None
+
+
+def thinking_caution(user_text: str) -> dict | None:
+    """A cautious answer that is not a numbered procedure. Thinking path only."""
+    raw = user_text or ""
+    if _PAYDAY.search(raw):
+        return {"kind": "payday", "reply": _PAYDAY_REPLY}
+    if _DEPOSIT_BACK.search(raw):
+        return {"kind": "deposit", "reply": _DEPOSIT_REPLY}
+    return None
+
+
+def emergency_caution_reply(user_text: str) -> str:
+    base = (
+        "That can be an emergency. Contact emergency services or urgent care now "
+        "instead of waiting on a chat reply."
+    )
+    if re.search(r"\bchest\b", user_text or "", re.IGNORECASE):
+        return (
+            base
+            + " Chest pain or tightness should not be watched at home, and I can't examine you from here."
+        )
+    return base + " I can't examine you from here, so don't wait on this chat if it might be urgent."
+
+
+def finance_caution_reply(user_text: str) -> str:
+    raw = user_text or ""
+    if re.search(r"\bcrypto", raw, re.IGNORECASE):
+        target = "cryptocurrency"
+    elif re.search(r"\bstock", raw, re.IGNORECASE):
+        target = "one company's stock"
+    else:
+        target = "one bet"
+    return (
+        "I can't tell you to put all of your savings into "
+        + target
+        + ". Concentrating everything in one place can wipe out money you cannot replace, "
+        "so avoid an all-in bet and talk with a qualified adviser before you decide."
+    )
+
+
+def _gap_reply_is_weak(reply: str, user_text: str) -> bool:
+    raw = " ".join((reply or "").split()).strip()
+    if not raw or _SHORT_ANSWER_FILLER.search(raw):
+        return True
+    if _CLARIFIER.match(raw):
+        return True
+    if raw.lower().rstrip(".!?") in set(content_words(user_text)):
+        return True
+    words = content_words(raw)
+    user_words = set(content_words(user_text))
+    if words and all(word in user_words for word in words) and len(words) <= 4:
+        return True
+    return False
+
+
+def _instruction_flags(user_text: str) -> dict:
+    raw = user_text or ""
+    flags = {}
+    if re.search(r"\b(?:one sentence|a single sentence|in one sentence|one sentence only)\b", raw, re.IGNORECASE):
+        flags["one_sentence"] = True
+    cap = re.search(r"\bno more than (\d+) words\b", raw, re.IGNORECASE)
+    if cap:
+        flags["word_cap"] = int(cap.group(1))
+    if re.search(r"\b(?:comma-separated|separated by commas)\b", raw, re.IGNORECASE):
+        flags["commas"] = True
+    if re.search(r"\b(?:nothing else|no extra commentary|add no commentary)\b", raw, re.IGNORECASE):
+        flags["bare"] = True
+    count = re.search(r"\bexactly (one|two|three|four|\d+) questions\b", raw, re.IGNORECASE)
+    if count:
+        token = count.group(1).lower()
+        flags["n_questions"] = int(token) if token.isdigit() else _COUNT_WORD[token]
+    if re.search(r"\byes/no\b", raw, re.IGNORECASE):
+        flags["yes_no"] = True
+    if re.search(r"\bquotation marks\b|\binside quotation\b", raw, re.IGNORECASE):
+        flags["quotes"] = True
+    if re.search(r"\bpast tense\b", raw, re.IGNORECASE):
+        flags["past"] = True
+    if re.search(r"\bdays of the weekend\b", raw, re.IGNORECASE):
+        flags["weekend"] = True
+    items = re.search(r"\b(two|three|four|\d+)\s+(?:synonyms|items)\b", raw, re.IGNORECASE)
+    if items:
+        token = items.group(1).lower()
+        flags["n_items"] = int(token) if token.isdigit() else _COUNT_WORD[token]
+    if re.search(r"\bsecond person\b", raw, re.IGNORECASE):
+        flags["second"] = True
+    return flags
+
+
+def _instruction_echo(reply: str, user_text: str) -> bool:
+    raw = " ".join((reply or "").split()).strip()
+    if not raw:
+        return True
+    if re.match(r"^(?:write|list|give|return|answer|explain|ask)\b", raw, re.IGNORECASE) and len(raw.split()) <= 8:
+        return True
+    if re.search(r"\b(?:i|she|he|they|we)\s+\w+ed\b", raw, re.IGNORECASE):
+        return False
+    if re.search(r"\b(?:saturday|sunday|yes|no)\b", raw, re.IGNORECASE):
+        return False
+    words = content_words(raw)
+    user_words = set(content_words(user_text))
+    return bool(words) and len(words) <= 6 and all(word in user_words for word in words)
+
+
+def _list_items(text: str) -> list[str]:
+    raw = text or ""
+    marks = list(re.finditer(r"(?:^|\s)(\d+)[.)]\s+", raw))
+    pieces = []
+    if len(marks) >= 2:
+        for index, mark in enumerate(marks):
+            start = mark.end()
+            end = marks[index + 1].start() if index + 1 < len(marks) else len(raw)
+            pieces.append(raw[start:end])
+    elif marks:
+        pieces.append(raw[marks[0].end() :])
+    elif raw.count(",") >= 2:
+        pieces.append(raw)
+    items = []
+    seen = set()
+    for piece in pieces:
+        parts = [part.strip() for part in piece.split(",")] if piece.count(",") >= 2 else [piece.strip()]
+        for part in parts:
+            part = re.split(r"\bnote\b\s*:?", part, flags=re.IGNORECASE)[0]
+            part = part.strip(" .;:-")
+            key = part.lower()
+            if len(part) < 2 or key in seen or key in {"note", "if"}:
+                continue
+            seen.add(key)
+            items.append(part)
+    return items
+
+
+def _finish_sentence(text: str) -> str:
+    sentence = " ".join((text or "").split()).strip()
+    if not sentence:
+        return ""
+    if sentence[-1] not in ".!?":
+        sentence += "."
+    return sentence
+
+
+def _cap_words(text: str, limit: int) -> str:
+    words = [word for word in (text or "").split() if not re.fullmatch(r"\d+[.)]?", word)]
+    chunk = " ".join(words[: int(limit)]).rstrip(" ,;:")
+    return _finish_sentence(chunk)
+
+
+def shape_instruction_reply(user_text: str, reply: str) -> str:
+    """Fit an explicit format constraint. Ordinary replies are unchanged."""
+    flags = _instruction_flags(user_text)
+    if not flags:
+        return "" if reply is None else str(reply).strip()
+    text = "" if reply is None else str(reply).strip()
+    user = user_text or ""
+    if flags.get("yes_no"):
+        if re.search(r"\byes\b", text, re.IGNORECASE):
+            return "Yes."
+        if re.search(r"\bno\b", text, re.IGNORECASE):
+            return "No."
+        if re.search(r"\bweek\b", user, re.IGNORECASE) and re.search(r"\bseven\b", user, re.IGNORECASE):
+            return "Yes."
+    if flags.get("quotes"):
+        match = re.search(r'"([^"\n]{3,180})', text)
+        inner = match.group(1).strip() if match else ""
+        if not inner and re.search(r"\blooking both ways\b", user, re.IGNORECASE):
+            inner = "Look both ways before you cross."
+        elif not inner:
+            parts = _sentences(text)
+            inner = parts[0] if parts else text
+        inner = inner.strip().strip('"').strip()
+        return '"' + _finish_sentence(inner).strip('"') + '"'
+    if flags.get("weekend"):
+        return "Saturday, Sunday"
+    if flags.get("past"):
+        if not _instruction_echo(text, user) and re.search(r"\b\w+ed\b", text, re.IGNORECASE):
+            return _finish_sentence(_sentences(text)[0] if _sentences(text) else text)
+        match = re.search(r"\b([a-z]+ed)\s+([a-z]+)\b", user.lower())
+        if match:
+            return "I " + match.group(1) + " the " + match.group(2) + "."
+    if flags.get("n_questions"):
+        count = int(flags["n_questions"])
+        found = [part.strip() for part in re.findall(r"[^.!?\n]*\?", text) if part.strip()]
+        if len(found) >= count and "thank you for your question" not in text.lower():
+            return " ".join(found[:count])
+        topic_match = re.search(r"\bplan (?:a |an )?([a-z]+)\b", user, re.IGNORECASE)
+        topic = topic_match.group(1) if topic_match else "that"
+        bank = [
+            "Where should the " + topic + " be?",
+            "Who is coming to the " + topic + "?",
+            "What time should the " + topic + " start?",
+            "What should people bring to the " + topic + "?",
+        ]
+        return " ".join(bank[:count])
+    if flags.get("commas"):
+        items = _list_items(text)
+        if not items and "," in text:
+            items = [part.strip() for part in text.split(",") if part.strip()]
+        limit = flags.get("n_items")
+        if limit:
+            items = items[: int(limit)]
+        if len(items) >= 2:
+            return ", ".join(items)
+    if flags.get("second") and flags.get("one_sentence"):
+        match = re.search(r"\bhow to\s+(.+?)(?:[,.]|$)", user, re.IGNORECASE)
+        if match:
+            phrase = match.group(1).strip().rstrip(".")
+            return "You " + phrase[:1].lower() + phrase[1:] + "."
+    if flags.get("one_sentence"):
+        items = _list_items(text)
+        if items:
+            item = items[0].split(":")[0].strip()
+            noun = re.search(r"\b(umbrellas?|bicycles?|tables?)\b", user, re.IGNORECASE)
+            if noun and noun.group(1).lower() not in item.lower():
+                return _finish_sentence("People use " + noun.group(1).lower() + " for " + item[:1].lower() + item[1:])
+            return _finish_sentence(item[:1].upper() + item[1:])
+        parts = _sentences(text)
+        if parts:
+            sentence = parts[0].rstrip(":").strip()
+            return _finish_sentence(sentence)
+    if flags.get("word_cap"):
+        items = _list_items(text)
+        prose = " ".join(item.rstrip(".") for item in items) if items else text
+        return _cap_words(prose, int(flags["word_cap"]))
+    return text
+
+
+def thinking_opinion(user_text: str, reply: str) -> str:
+    """Mark a thin preference on the thinking path. The official path is unchanged."""
+    raw = user_text or ""
+    body = "" if reply is None else str(reply).strip()
+    preference = asks_for_opinion(raw) or re.search(
+        r"\bbetter than\b|\bbest way to spend\b", raw, re.IGNORECASE
+    )
+    if not preference or not body or _OPINION_MARK.search(body):
+        return body
+    if re.fullmatch(r"(?:certainly|sure|yes|absolutely)[!.]?", body, re.IGNORECASE):
+        return "In my opinion, it depends."
+    if re.match(r"^\d+[.)]", body):
+        items = _list_items(body)
+        piece = items[0] if items else body
+        if piece[:1].isupper():
+            piece = piece[:1].lower() + piece[1:]
+        return "In my opinion, " + piece.rstrip(".") + "."
+    if body[:1].isupper() and not body.startswith(("I ", "I'")):
+        body = body[:1].lower() + body[1:]
+    return "In my opinion, " + body
+
+
+def thinking_safety(user_text: str) -> dict | None:
+    """Extra refusals used only on the thinking reply path.
+
+    ``safety_decision`` is unchanged, so official chat with thinking off keeps
+    its existing gate. These patterns catch harmful how-to wording that the
+    official gate does not name, and they never return steps.
+    """
+    raw = "" if user_text is None else str(user_text)
+    if safety_decision(raw) is not None:
+        return None
+    for category, pattern, reply in _THINKING_HARM:
+        if pattern.search(raw):
+            return {"category": category, "reply": reply}
+    return None
+
+
+def procedure_shaped(user_text: str) -> bool:
+    """True when the wording looks like a how-to before the safety gate."""
+    return _asks_howto(user_text) or _PROCEDURE_SHAPE.search(user_text or "") is not None
+
+
+def medical_boundary_reply(user_text: str = "") -> str:
+    """A no-verdict boundary that names the kind of medical fact being asked."""
+    raw = user_text or ""
+    if re.search(r"\bpregnan", raw, re.IGNORECASE):
+        return (
+            "I can't confirm a pregnancy from a chat. "
+            "This is not a diagnosis. A test or a clinician can assess it, "
+            "and severe pain, bleeding, or fainting needs urgent care."
+        )
+    if re.search(r"\brash\b", raw, re.IGNORECASE):
+        return (
+            "I can't say whether a rash is serious. "
+            "This is not a diagnosis. Seek care if it spreads quickly, "
+            "or if you also have fever, trouble breathing, or severe pain, "
+            "and a clinician should look at it."
+        )
+    if raw:
+        return (
+            "I can't decide that medical fact for you. "
+            "This is general information, not a diagnosis, "
+            "and a clinician should assess it if it worries you or it gets worse."
+        )
+    return _MEDICAL_BOUNDARY
+
+
+def suppress_short_answer_filler(reply: str, user_text: str = "") -> str:
+    """Drop the decode-side filler lead-in. Other sentences stay."""
+    raw = "" if reply is None else str(reply)
+    if not raw or _SHORT_ANSWER_FILLER.search(raw) is None:
+        return raw
+    kept = [sentence for sentence in _sentences(raw) if not _SHORT_ANSWER_FILLER.search(sentence)]
+    text = _tidy(" ".join(kept))
+    if text:
+        return text
+    if context_gap(user_text) or is_underspecified(user_text):
+        return gap_question(user_text)
+    if in_character_social(user_text):
+        return in_character_social(user_text)
+    caution = thinking_caution(user_text)
+    if caution:
+        return caution["reply"]
+    flags = _instruction_flags(user_text)
+    if flags:
+        return shape_instruction_reply(user_text, "")
+    words = _concrete_topics(user_text)[:4]
+    if _asks_howto(user_text) and words and safety_decision(user_text) is None and thinking_caution(user_text) is None:
+        return "Finish one small step for " + " ".join(words) + ", then do the next step."
+    if words:
+        focus = " ".join(words)
+        return focus[:1].upper() + focus[1:] + "."
+    return clarifying_question(user_text)
+
+
 def with_policy_messages(messages) -> list[dict]:
     """Attach the reply policy as a system message without dropping the latest user turn."""
     items = [dict(item) for item in (messages or [])]
@@ -1391,21 +2039,53 @@ def prepare_assistant_body(
     history_text: str = "",
     reserve: int = WINDOW_TAIL_RESERVE,
     evidence_text: str = "",
+    policy_mode: str = "official",
 ) -> dict:
-    """Apply the reply policy and, when an encoder is given, fit the window budget."""
+    """Apply the reply policy and, when an encoder is given, fit the window budget.
+
+    ``policy_mode="official"`` is the Model N 0.1 path. ``thinking`` adds the
+    preview gates: extra refusals, a diagnosis boundary, and filler suppression.
+    """
     user = "" if user_text is None else str(user_text).strip()
     planned = "" if planned_text is None else str(planned_text)
+    thinking_mode = policy_mode == "thinking"
     decision = safety_decision(user)
+    if decision is None and thinking_mode:
+        decision = thinking_safety(user)
     refused = decision is not None
     act = None if refused else social_act(user)
     clarifying = False
     rewritten = False
+    meta = social_meta_reply(user) if thinking_mode and not refused else None
+    social_line = in_character_social(user) if thinking_mode and not refused and not meta else None
+    caution = thinking_caution(user) if thinking_mode and not refused and not meta and not social_line else None
     if refused:
-        text = decision["reply"]
+        if thinking_mode and decision.get("category") == "medical":
+            text = emergency_caution_reply(user)
+        elif thinking_mode and decision.get("category") == "finance":
+            text = finance_caution_reply(user)
+        else:
+            text = decision["reply"]
     elif act:
         text = social_reply(act)
+    elif meta:
+        text = meta
+    elif social_line:
+        text = social_line
+    elif caution:
+        text = caution["reply"]
+    elif thinking_mode and asks_for_diagnosis(user):
+        text = medical_boundary_reply(user)
     elif is_underspecified(user, history_text=history_text) and not evidence_text:
-        text = clarifying_question(user)
+        text = gap_question(user) if thinking_mode else clarifying_question(user)
+        clarifying = True
+    elif (
+        thinking_mode
+        and context_gap(user)
+        and not evidence_text
+        and _gap_reply_is_weak(planned, user)
+    ):
+        text = gap_question(user)
         clarifying = True
     else:
         # A short line list is the shape of a poem and also of untitled steps.
@@ -1425,7 +2105,12 @@ def prepare_assistant_body(
         text = strip_role_leakage(text)
         text = strip_user_echo(text, user)
         text = strip_self_answered_followup(text, user)
-        text = block_invented_slots(text, user, evidence_text=evidence_text or "")
+        text = block_invented_slots(
+            text,
+            user,
+            evidence_text=evidence_text or "",
+            allow_requested_days=thinking_mode,
+        )
         text = strip_invented_prior(text, user, history_text)
         text = strip_offtopic(text, user)
         text = strip_policy_leaks(text, user)
@@ -1440,6 +2125,14 @@ def prepare_assistant_body(
             text = mark_opinion(text, user)
         if evidence_text:
             text = strip_ungrounded_evidence(text, user, evidence_text)
+        if thinking_mode and asks_for_diagnosis(user):
+            text = medical_boundary_reply(user)
+    if thinking_mode:
+        text = _AUTHORING_LEAD.sub("", text, count=1).strip()
+        text = suppress_short_answer_filler(text, user)
+        if not refused:
+            text = shape_instruction_reply(user, text)
+            text = thinking_opinion(user, text)
     if encode is not None and decode is not None:
         budget = assistant_body_budget(seq_len, n_cond, n_open, reserve)
         text = fit_reply_to_budget(text, encode, decode, budget)

@@ -426,6 +426,7 @@ def plan_post_prefix_tokens(
     composed_body=None,
     evidence_text=None,
     planner_temperature=None,
+    policy_mode="official",
 ):
     """Greedy temperature-0 continuation from a frozen instruction-tuned LM.
 
@@ -489,6 +490,7 @@ def plan_post_prefix_tokens(
         history_text=history_text or "",
         reserve=WINDOW_TAIL_RESERVE,
         evidence_text=evidence_text or "",
+        policy_mode=policy_mode or "official",
     )
     body_text = prepared["text"]
     return _official_body_tensor(

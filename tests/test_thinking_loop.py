@@ -122,10 +122,11 @@ def test_scope_stops_expands_and_rolls_up(backends, monkeypatch):
     assert howto.stages[1]["reason"] == "residual_only"
 
     direct = _turn("What is the capital of France?", backends)
-    assert direct.thinking_move == "stop"
+    assert direct.thinking_move == "expand"
     assert direct.tool_use == "none"
     assert direct.calls == []
     assert direct.delegated_to_planner is True
+    assert [stage["stage"] for stage in direct.stages] == ["concept", "structure", "wording"]
 
     wrong = _turn("How are you?", backends, override="lookup")
     assert wrong.thinking_move == "rollup"

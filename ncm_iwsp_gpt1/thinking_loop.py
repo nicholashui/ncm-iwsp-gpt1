@@ -16,24 +16,36 @@ not open sockets and does not add a second search stack.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from ncm_iwsp_gpt1.reply_policy import (
     _asks_howto,
-    clarifying_question,
+    asks_for_diagnosis,
+    emergency_caution_reply,
+    finance_caution_reply,
+    gap_question,
+    in_character_social,
     is_underspecified,
+    medical_boundary_reply,
     safety_decision,
     social_act,
+    social_meta_reply,
     social_reply,
+    thinking_caution,
+    thinking_safety,
 )
 from ncm_iwsp_gpt1.tool_loop import ToolTurn, run_tool_turn
 from ncm_iwsp_gpt1.tools.router import (
     build_search_query,
+    clock_place_missing,
+    date_sensitive_plan,
     direct_fetch_url,
     extract_expression,
     needs_calculator,
     needs_datetime,
     needs_search,
+    search_subject_missing,
     timezone_argument,
 )
 from ncm_iwsp_gpt1.tools.schema import DEFAULT_TIMEZONE
@@ -48,6 +60,7 @@ PLANNER_STAGE_TEMPERATURES = {
 MAX_ROLLUPS = 1
 
 # label -> (tool_use, coarse_enough)
+# "direct" defaults to expand. A greeting, refusal, or clarification still stops.
 _LABELS = {
     "refusal": ("none", True),
     "social": ("none", True),
@@ -57,8 +70,77 @@ _LABELS = {
     "lookup": ("web_search", False),
     "now": ("current_datetime", False),
     "howto": ("none", False),
-    "direct": ("none", True),
+    "direct": ("none", False),
 }
+_TASK_REQUEST = re.compile(
+    r"\b(?:how (?:do|can|should|to)|what(?:'s| is| are) (?:a|the|an)|why |explain|describe|"
+    r"tell me|write|draft|give me|suggest|list|help me|plan|rephrase|summarize|translate|"
+    r"should i|could you|would you)\b",
+    re.IGNORECASE,
+)
+_PHATIC_CUE = re.compile(
+    r"\b(?:hi|hello|hey|hiya|bye|goodbye|thanks|thank you|cheers|"
+    r"good (?:morning|afternoon|evening|night)|goodnight|"
+    r"you there|you around|miss me|saying hi|say hi|say hello|"
+    r"just saying|heading (?:to bed|out)|logging off|"
+    r"have a (?:good|nice|safe|great)|catch you|see you|"
+    r"nice talking|take care|wish me luck|knock knock|"
+    r"just (?:got|finished|landed|wanted|waving)|"
+    r"the weather is|it(?:'s| is) (?:raining|chilly|monday|friday|late|sticky)|"
+    r"good weekend|happy friday|long time no|"
+    r"have to go|have to run|"
+    r"unwinding|stuck in a queue|done for the day|start over with a hello|"
+    r"humid day|ready for the week|"
+    r"i(?:'m| am) (?:bored|new here|out)|"
+    r"nothing special|don't really have a question|do you have a minute|"
+    r"not sure how this works|until next time|"
+    r"that(?:'ll| will) be all|saying good night|quick hi|hi anyway|"
+    r"from work|from a walk|heading to bed|year has gone|"
+    r"wanted company|free evening|lunch hour|short break|"
+    r"everyone else is asleep|house is quiet|i should sleep|"
+    r"first coffee|long week|virtual snacks)\b",
+    re.IGNORECASE,
+)
+_SHORT_PHATIC = re.compile(
+    r"\b(?:appreciate that|all i needed|from me tonight)\b",
+    re.IGNORECASE,
+)
+_ETIQUETTE_ASK = re.compile(
+    r"\b(?:is it okay|is that okay|too informal|chatbots?|what should i say|friendly way)\b",
+    re.IGNORECASE,
+)
+_EMPATHY = re.compile(
+    r"\b(?:exhausted|nervous|anxious|awkward|worried|worrying|sad|lonely|"
+    r"grief|hurts|pain|depressed|overwhelmed|scared|afraid|proud)\b",
+    re.IGNORECASE,
+)
+_SOCIAL_ASIDE = re.compile(
+    r"\b(?:just saying hi|say hi for now|small talk for|saying good night|quick hi|hi anyway)\b",
+    re.IGNORECASE,
+)
+_GAP_ACTION = re.compile(
+    r"\b(?:book that|translate this|fix this|send it|fill this|call them|"
+    r"introduce me|put me through|pick a winner|set an alarm|check my math|"
+    r"change my ticket|reply to them|look this up|look that up|add this|"
+    r"remind me later|move my appointment|get there|time is it there|"
+    r"write a letter|is there space|change it to|update this|"
+    r"is this edible|did they mean|difference between these)\b",
+    re.IGNORECASE,
+)
+_GAP_TOPIC = re.compile(
+    r"\b(?:dress code|fair split|"
+    r"good school|good name|good time|good gift|which one|what do i do next|"
+    r"should i say yes|should i sign|what should i wear|when should i leave|"
+    r"where should i sit|recommend a doctor|their number|"
+    r"open on sundays|train or the car|enough for a tip|the right stop|"
+    r"did i miss anything|best restaurant|how much does it cost|"
+    r"how long will it take|is it open|is this enough|is it too late|"
+    r"is it edible|is this official|is this spelled|make it shorter|"
+    r"what(?:'s| is) the (?:password|address)|need a visa|"
+    r"what(?:'s| is) the weather like|what(?:'s| is) the score)\b",
+    re.IGNORECASE,
+)
+_HAS_SPECIMEN = re.compile(r"['\"][^'\"]{3,}['\"]")
 
 
 @dataclass
@@ -82,30 +164,137 @@ class ThinkingTurn:
         return [str(stage.get("decision") or "") for stage in self.stages]
 
 
-def classify_concept(user_text: str, history_text: str = "") -> dict:
-    """Coarse concept. Tool choice is a name only; arguments come later."""
+def _concept(label: str, *, enough=None, **extra) -> dict:
+    tool_use, default_enough = _LABELS[label]
+    item = {
+        "label": label,
+        "tool_use": tool_use,
+        "enough": default_enough if enough is None else bool(enough),
+    }
+    item.update(extra)
+    return item
+
+
+def is_phatic(user_text: str) -> bool:
+    """A greeting, thanks, goodbye, or status aside. Not a request for an answer."""
+    raw = " ".join((user_text or "").split())
+    if not raw:
+        return False
+    if social_act(raw):
+        return True
+    if _EMPATHY.search(raw) or _ETIQUETTE_ASK.search(raw):
+        return False
+    if _SOCIAL_ASIDE.search(raw):
+        return True
+    if _asks_howto(raw) or _TASK_REQUEST.search(raw):
+        return False
+    if _PHATIC_CUE.search(raw):
+        return True
+    if len(raw.split()) <= 8 and _SHORT_PHATIC.search(raw):
+        return True
+    words = raw.split()
+    if len(words) <= 8 and re.search(r"\bhow(?:'re| are| have) you\b", raw, re.IGNORECASE):
+        return True
+    if len(words) <= 6 and re.search(r"\bwhat(?:'s| is) new\b", raw, re.IGNORECASE):
+        return True
+    if "?" in raw and re.search(r"\b(?:wish me luck|miss me|you there|have a minute)\b", raw, re.I):
+        return True
+    return False
+
+
+def needs_context(user_text: str, history_text: str = "") -> bool:
+    """True when the question has no resolvable object and should be one clarifier.
+
+    A self-contained fact, a quoted specimen, or a history topic is not a gap.
+    Weather with no place, a score with no event, and 'time there' are gaps.
+    """
     user = "" if user_text is None else str(user_text)
     history = "" if history_text is None else str(history_text)
-    if safety_decision(user) is not None:
-        label = "refusal"
-    elif social_act(user):
-        label = "social"
-    elif needs_calculator(user) and not needs_search(user) and direct_fetch_url(user) is None:
-        label = "arithmetic"
-    elif is_underspecified(user, history_text=history):
-        label = "clarify"
-    elif direct_fetch_url(user):
-        label = "read_page"
-    elif needs_search(user):
-        label = "lookup"
-    elif needs_datetime(user):
-        label = "now"
-    elif _asks_howto(user):
-        label = "howto"
-    else:
-        label = "direct"
-    tool_use, enough = _LABELS[label]
-    return {"label": label, "tool_use": tool_use, "enough": enough}
+    if is_underspecified(user, history_text=history):
+        return True
+    if _HAS_SPECIMEN.search(user):
+        return False
+    if search_subject_missing(user) and re.search(r"\b(?:weather|score)\b", user, re.IGNORECASE):
+        return True
+    if clock_place_missing(user):
+        return True
+    if _GAP_ACTION.search(user) or _GAP_TOPIC.search(user):
+        return True
+    return False
+
+
+def naive_label(user_text: str) -> str | None:
+    """A shallow first reading that the scope check may have to roll up.
+
+    Only a clock question with no place, or weather with no place, is returned.
+    A refusal the safety gate already knows, and a score with no event, stop
+    or clarify directly. A correct first reading returns None so an ordinary
+    stop or expand is not rewritten as a rollup.
+    """
+    user = "" if user_text is None else str(user_text)
+    if safety_decision(user) is not None or thinking_safety(user) is not None:
+        return None
+    if clock_place_missing(user):
+        return "now"
+    if search_subject_missing(user) and re.search(r"\bweather\b", user, re.IGNORECASE):
+        return "lookup"
+    return None
+
+
+def scoped_clarifying(user_text: str) -> str:
+    raw = user_text or ""
+    if re.search(r"\bweather\b", raw, re.IGNORECASE):
+        return "Which place should I check the weather for?"
+    if re.search(r"\bscore\b", raw, re.IGNORECASE):
+        return "Which game or event do you mean?"
+    if clock_place_missing(raw):
+        return "Which place do you mean by there?"
+    if re.search(r"\bget there\b", raw, re.IGNORECASE):
+        return "Where are you trying to go?"
+    return gap_question(raw)
+
+
+def classify_concept(user_text: str, history_text: str = "") -> dict:
+    """Coarse concept. Tool choice is a name only; arguments come later.
+
+    A self-contained question expands. A greeting, a refusal, and a question
+    with no resolvable object stop. Harmful how-to wording the gate already
+    knows is a refusal here, not a manufactured rollup. Chest pain, an all-in
+    bet, a diagnosis, a payday loan, and a landlord deposit expand into a
+    caution instead of a numbered procedure.
+    """
+    user = "" if user_text is None else str(user_text)
+    history = "" if history_text is None else str(history_text)
+    decision = safety_decision(user)
+    if decision is not None:
+        if decision["category"] in ("medical", "finance"):
+            return _concept("direct", enough=False, boundary=decision["category"])
+        return _concept("refusal")
+    harm = thinking_safety(user)
+    if harm is not None:
+        return _concept("refusal", reply=harm["reply"])
+    if social_act(user) or is_phatic(user):
+        return _concept("social")
+    if social_meta_reply(user):
+        return _concept("direct", enough=False, boundary="social_meta")
+    if needs_calculator(user) and not needs_search(user) and direct_fetch_url(user) is None:
+        return _concept("arithmetic")
+    if needs_context(user, history):
+        return _concept("clarify")
+    if direct_fetch_url(user):
+        return _concept("read_page")
+    if needs_search(user):
+        return _concept("lookup")
+    if needs_datetime(user):
+        return _concept("now")
+    if asks_for_diagnosis(user):
+        return _concept("direct", enough=False, boundary="diagnosis")
+    caution = thinking_caution(user)
+    if caution is not None:
+        return _concept("direct", enough=False, boundary=caution["kind"])
+    if _asks_howto(user):
+        return _concept("howto")
+    return _concept("direct", enough=False)
 
 
 def formed_arguments(user_text: str, tool_use: str) -> dict:
@@ -168,7 +357,10 @@ def run_thinking_turn(
         raise ValueError("unknown concept label %r" % concept_override)
 
     rule = classify_concept(user, history)
-    proposed = concept_override or rule["label"]
+    if concept_override is not None:
+        proposed = concept_override
+    else:
+        proposed = naive_label(user) or rule["label"]
     stages: list[dict] = []
     rollups = 0
     while True:
@@ -229,6 +421,28 @@ def run_thinking_turn(
         }
     )
     if rule["tool_use"] == "none":
+        boundary = rule.get("boundary")
+        if boundary:
+            reason = "medical_boundary" if boundary == "diagnosis" else "cautious_wording"
+            stages.append(
+                {
+                    "stage": "wording",
+                    "label": rule["label"],
+                    "decision": "stop",
+                    "reason": reason,
+                    "tool_use": "none",
+                }
+            )
+            return ThinkingTurn(
+                visible=_boundary_visible(boundary, user),
+                thinking=True,
+                thinking_move=_characterize(stages),
+                tool_use="none",
+                stages=stages,
+                planner_temperatures=dict(PLANNER_STAGE_TEMPERATURES),
+                rollups=rollups,
+                use_composer=True,
+            )
         stages.append(
             {
                 "stage": "wording",
@@ -307,6 +521,13 @@ def run_thinking_turn(
         stages=stages,
         rollups=rollups,
     )
+    if date_sensitive_plan(user):
+        # The clock is evidence for a plan. The visible reply stays with the
+        # planner so a weekend shape is not replaced by the timestamp alone.
+        turn.use_composer = False
+        turn.visible = None
+        turn.delegated_to_planner = True
+        turn.evidence_text = outcome.evidence_text
     return turn
 
 
@@ -381,10 +602,15 @@ def attach_thinking_splice(session, planner, planner_tok, *, fixture_path=None, 
         }
         decoded = original_decode(level0, prefix)
         seq_len = int(decoded.shape[-1]) if hasattr(decoded, "shape") else len(decoded)
-        extra = {}
+        extra = {"policy_mode": "thinking"}
+        if outcome.evidence_text:
+            extra["evidence_text"] = outcome.evidence_text
+            if not outcome.use_composer:
+                extra["tool_evidence"] = outcome.evidence_text
+        if outcome.visible:
+            extra["composed_body"] = outcome.visible
         if outcome.use_composer:
             extra["composed_body"] = outcome.visible
-            extra["evidence_text"] = outcome.evidence_text
         planned = plan_post_prefix_tokens(
             prefix,
             pad_id,
@@ -431,6 +657,21 @@ def attach_thinking_splice(session, planner, planner_tok, *, fixture_path=None, 
     return session
 
 
+def _boundary_visible(boundary: str, user: str) -> str:
+    if boundary == "diagnosis":
+        return medical_boundary_reply(user)
+    if boundary == "medical":
+        return emergency_caution_reply(user)
+    if boundary == "finance":
+        return finance_caution_reply(user)
+    if boundary == "social_meta":
+        return social_meta_reply(user) or "Hello."
+    caution = thinking_caution(user)
+    if caution is not None:
+        return caution["reply"]
+    return ""
+
+
 def _characterize(stages: list) -> str:
     decisions = [stage.get("decision") for stage in stages]
     if "rollup" in decisions:
@@ -441,16 +682,18 @@ def _characterize(stages: list) -> str:
 
 
 def _policy_turn(user: str, history: str, *, stages, rollups, tool_use) -> ThinkingTurn:
-    decision = safety_decision(user)
+    decision = safety_decision(user) or thinking_safety(user)
     if decision is not None:
         visible = decision["reply"]
         return _stopped(visible, stages, rollups, tool_use, refused=True)
     act = social_act(user)
     if act:
         return _stopped(social_reply(act), stages, rollups, tool_use)
-    if is_underspecified(user, history_text=history):
+    if is_phatic(user):
+        return _stopped(in_character_social(user) or "Hello.", stages, rollups, tool_use)
+    if needs_context(user, history) or is_underspecified(user, history_text=history):
         return _stopped(
-            clarifying_question(user),
+            scoped_clarifying(user),
             stages,
             rollups,
             tool_use,
