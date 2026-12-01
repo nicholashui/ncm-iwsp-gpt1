@@ -148,6 +148,8 @@ Optional Model N 0.2 previews stay off unless requested, and they do not retitle
 
 `--infini-attention` is a third Model N 0.2 path, also off unless requested. It replaces multi-head attention in the TinyLlama planner with Infini-attention ([arXiv:2404.07143](https://arxiv.org/abs/2404.07143) v2). Continual pre-training of a **copy** of that planner is `python -m ncm_iwsp_gpt1 infini-pretrain` and [`kaggle/train_infini_model_n_0_2.ipynb`](kaggle/train_infini_model_n_0_2.ipynb). Outputs stay under a `model-n-0.2-infini` directory. Do not overwrite Model N 0.1 or the official TinyLlama weights. See [`docs/model_n_0_2_infini.md`](docs/model_n_0_2_infini.md).
 
+Planner-LoRA GRPO is a fourth Model N 0.2 path, also off unless you run it. `scripts/official_chat.sh` does not call it. The module is [`ncm_iwsp_gpt1/model_n_0_2/`](ncm_iwsp_gpt1/model_n_0_2/). It trains a LoRA on a copy of the TinyLlama planner with a custom GRPO loss. Rewards use the spliced visible reply. The frozen generator is not trained. `python -m ncm_iwsp_gpt1 planner-grpo --out model-n-0.2-planner-grpo --dry-plan` only prints the plan.
+
 ## 安裝
 
 在專案根目錄建一個本地 `.venv`。它已經在 `.gitignore` 裡，不要提交。先用這個 venv 的 Python 裝 PyTorch，再裝 `requirements.txt`。下面的 CPU index 是通用文件。有 NVIDIA GPU 的機器請改裝與驅動相符的 CUDA wheel（見 [pytorch.org](https://pytorch.org)），然後同樣裝 `requirements.txt`。

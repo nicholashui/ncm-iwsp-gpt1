@@ -712,6 +712,40 @@ def build_parser() -> argparse.ArgumentParser:
     infini.add_argument("--dry-plan", action="store_true")
     infini.add_argument("--confirm", action="store_true")
     infini.set_defaults(func=_cmd_infini_pretrain)
+
+    planner_grpo = sub.add_parser(
+        "planner-grpo",
+        help="Model N 0.2 LoRA GRPO on a TinyLlama planner copy (off unless you run it)",
+        description=(
+            "Custom GRPO on a LoRA copy of the decode-side TinyLlama planner. "
+            "Rewards are the spliced visible reply. The frozen generator is not trained. "
+            "Does not modify Model N 0.1, official chat, or Hugging Face. "
+            "Does not download weights. Pass --dry-plan to print the job, or --confirm to train."
+        ),
+    )
+    planner_grpo.add_argument("--source", default=None, help="local planner directory, read-only")
+    planner_grpo.add_argument("--out", required=True, help="new Model N 0.2 output directory")
+    planner_grpo.add_argument("--prompts", default=None, help="JSON reward prompts. Refuses qa.md and thinking-qa.md")
+    planner_grpo.add_argument("--config", default="configs/target_phase3.yaml")
+    planner_grpo.add_argument("--tokenizer", default=None, help="optional read-only tokenizer, with --finetune and --prefix-head")
+    planner_grpo.add_argument("--finetune", default=None, help="optional read-only dialogue generator checkpoint")
+    planner_grpo.add_argument("--prefix-head", default=None, help="optional read-only prefix head")
+    planner_grpo.add_argument("--seq-len", type=int, default=512)
+    planner_grpo.add_argument("--group-size", type=int, default=4)
+    planner_grpo.add_argument("--max-steps", type=int, default=50)
+    planner_grpo.add_argument("--temperature", type=float, default=0.7, help="planner sampling temperature")
+    planner_grpo.add_argument("--lr", type=float, default=1e-4)
+    planner_grpo.add_argument("--clip-eps", type=float, default=0.2)
+    planner_grpo.add_argument("--beta", type=float, default=0.04)
+    planner_grpo.add_argument("--lora-rank", type=int, default=8)
+    planner_grpo.add_argument("--lora-alpha", type=float, default=16.0)
+    planner_grpo.add_argument("--rejection-warmup-steps", type=int, default=0)
+    planner_grpo.add_argument("--rejection-threshold", type=float, default=0.5)
+    planner_grpo.add_argument("--plan-horizon", type=int, default=None)
+    planner_grpo.add_argument("--seed", type=int, default=0)
+    planner_grpo.add_argument("--dry-plan", action="store_true")
+    planner_grpo.add_argument("--confirm", action="store_true")
+    planner_grpo.set_defaults(func=_cmd_planner_grpo)
     return parser
 
 
@@ -1160,6 +1194,96 @@ def _cmd_infini_pretrain(args) -> int:
             max_docs=args.max_docs or None,
         )
     except InfiniPretrainError as exc:
+        raise SystemExit(str(exc)) from exc
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+def _cmd_planner_grpo(args) -> int:
+    from ncm_iwsp_gpt1.model_n_0_2.train import (
+        PlannerGrpoError,
+        describe_planner_grpo,
+        run_planner_grpo,
+    )
+
+    options = {
+        "source": args.source,
+        "out_dir": args.out,
+        "prompts_path": args.prompts,
+        "group_size": args.group_size,
+        "max_steps": args.max_steps,
+        "temperature": args.temperature,
+        "clip_eps": args.clip_eps,
+        "beta": args.beta,
+        "lora_rank": args.lora_rank,
+        "lora_alpha": args.lora_alpha,
+        "rejection_warmup_steps": args.rejection_warmup_steps,
+        "rejection_threshold": args.rejection_threshold,
+    }
+    if args.dry_plan:
+        try:
+            print(json.dumps(describe_planner_grpo(options), indent=2))
+        except PlannerGrpoError as exc:
+            raise SystemExit(str(exc)) from exc
+        return 0
+    if not args.confirm:
+        raise SystemExit(
+            "Pass --confirm after checking that --out is a new Model N 0.2 directory. "
+            "This command does not modify Model N 0.1 and does not publish weights."
+        )
+    window_fn = None
+    pretok = None
+    checkpoint_flags = (args.tokenizer, args.finetune, args.prefix_head)
+    if any(checkpoint_flags) and not all(checkpoint_flags):
+        raise SystemExit(
+            "planner-grpo uses a blank splice canvas unless --tokenizer, --finetune, and --prefix-head are all set"
+        )
+    if all(checkpoint_flags):
+        from ncm_iwsp_gpt1.chat import open_session
+        from ncm_iwsp_gpt1.config import load_config
+        from ncm_iwsp_gpt1.model_n_0_2.rollout import pre_splice_decoded_ids
+
+        cfg = load_config(args.config)
+        session = open_session(
+            cfg,
+            device="cpu",
+            temperature=0.0,
+            top_k=0,
+            top_p=1.0,
+            seed=int(args.seed),
+            tokenizer_path=args.tokenizer,
+            finetune_path=args.finetune,
+            prefix_head_path=args.prefix_head,
+            dialogue=True,
+        )
+        pretok = session.pretok
+
+        def window_fn(prompt, _session=session):
+            return pre_splice_decoded_ids(_session, prompt["user"])
+
+    try:
+        report = run_planner_grpo(
+            out_dir=args.out,
+            confirm=True,
+            source=args.source,
+            pretok=pretok,
+            prompts_path=args.prompts,
+            window_fn=window_fn,
+            seq_len=args.seq_len,
+            group_size=args.group_size,
+            max_steps=args.max_steps,
+            temperature=args.temperature,
+            lr=args.lr,
+            clip_eps=args.clip_eps,
+            beta=args.beta,
+            lora_rank=args.lora_rank,
+            lora_alpha=args.lora_alpha,
+            rejection_warmup_steps=args.rejection_warmup_steps,
+            rejection_threshold=args.rejection_threshold,
+            plan_horizon=args.plan_horizon,
+            seed=args.seed,
+        )
+    except PlannerGrpoError as exc:
         raise SystemExit(str(exc)) from exc
     print(json.dumps(report, indent=2))
     return 0
