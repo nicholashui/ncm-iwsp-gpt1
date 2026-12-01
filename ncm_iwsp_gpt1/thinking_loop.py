@@ -11,7 +11,9 @@ and clarifications stop. Traces stay on the session. They are not written
 into residual VQ codes, and they are not part of the visible reply.
 
 Tool calls go through the existing read-only tool loop. This module does
-not open sockets and does not add a second search stack.
+not open sockets and does not add a second search stack. When skills are
+enabled, the expanded concept selects and loads one SKILL.md. Thinking
+off does not read a skill body.
 """
 
 from __future__ import annotations
@@ -158,6 +160,12 @@ class ThinkingTurn:
     stages: list = field(default_factory=list)
     planner_temperatures: dict = field(default_factory=dict)
     rollups: int = 0
+    skill_name: str | None = None
+    skill_body: str = ""
+    skill_path: str = ""
+    skill_tool: str | None = None
+    skill_truncated: bool = False
+    selected_by: str = ""
 
     @property
     def moves(self) -> list[str]:
@@ -329,6 +337,44 @@ def select_sketch_checkpoints(sketches: list) -> list:
     return chosen
 
 
+def planner_extra_from_turn(outcome: ThinkingTurn) -> dict:
+    """Planner kwargs. A skill body is prompt context, not a residual code."""
+    extra = {"policy_mode": "thinking"}
+    if outcome.evidence_text:
+        extra["evidence_text"] = outcome.evidence_text
+        if not outcome.use_composer:
+            extra["tool_evidence"] = outcome.evidence_text
+    if outcome.visible:
+        extra["composed_body"] = outcome.visible
+    if outcome.use_composer:
+        extra["composed_body"] = outcome.visible
+    if outcome.skill_body:
+        extra["skill_text"] = outcome.skill_body
+        extra["skill_name"] = outcome.skill_name or ""
+    return extra
+
+
+def _load_skill_for_thinking(user: str, *, skills_enabled: bool, skills_dir):
+    """Select one skill after the concept expands. Thinking off never calls this."""
+    if not skills_enabled:
+        return None
+    from ncm_iwsp_gpt1.skills import select_and_load
+
+    return select_and_load(user, skills_dir, selected_by="thinking")
+
+
+def _attach_skill(turn: ThinkingTurn, skill) -> ThinkingTurn:
+    if skill is None:
+        return turn
+    turn.skill_name = skill.name
+    turn.skill_body = skill.body
+    turn.skill_path = skill.path
+    turn.skill_tool = skill.tool
+    turn.skill_truncated = bool(skill.truncated)
+    turn.selected_by = skill.selected_by or "thinking"
+    return turn
+
+
 def run_thinking_turn(
     user_text: str,
     *,
@@ -338,6 +384,8 @@ def run_thinking_turn(
     clock=None,
     history_text: str = "",
     concept_override: str | None = None,
+    skills_enabled: bool = False,
+    skills_dir=None,
 ) -> ThinkingTurn:
     """Scope loop. Thinking off matches the tool-off outer path."""
     user = "" if user_text is None else str(user_text)
@@ -409,6 +457,7 @@ def run_thinking_turn(
         )
         break
 
+    skill = _load_skill_for_thinking(user, skills_enabled=skills_enabled, skills_dir=skills_dir)
     formed = formed_arguments(user, rule["tool_use"])
     stages.append(
         {
@@ -418,6 +467,8 @@ def run_thinking_turn(
             "reason": "residual_only",
             "tool_use": rule["tool_use"],
             "arguments": formed,
+            "skill": None if skill is None else skill.name,
+            "skill_loaded": skill is not None,
         }
     )
     if rule["tool_use"] == "none":
@@ -433,15 +484,18 @@ def run_thinking_turn(
                     "tool_use": "none",
                 }
             )
-            return ThinkingTurn(
-                visible=_boundary_visible(boundary, user),
-                thinking=True,
-                thinking_move=_characterize(stages),
-                tool_use="none",
-                stages=stages,
-                planner_temperatures=dict(PLANNER_STAGE_TEMPERATURES),
-                rollups=rollups,
-                use_composer=True,
+            return _attach_skill(
+                ThinkingTurn(
+                    visible=_boundary_visible(boundary, user),
+                    thinking=True,
+                    thinking_move=_characterize(stages),
+                    tool_use="none",
+                    stages=stages,
+                    planner_temperatures=dict(PLANNER_STAGE_TEMPERATURES),
+                    rollups=rollups,
+                    use_composer=True,
+                ),
+                skill,
             )
         stages.append(
             {
@@ -452,14 +506,17 @@ def run_thinking_turn(
                 "tool_use": "none",
             }
         )
-        return ThinkingTurn(
-            thinking=True,
-            thinking_move=_characterize(stages),
-            tool_use="none",
-            stages=stages,
-            planner_temperatures=dict(PLANNER_STAGE_TEMPERATURES),
-            rollups=rollups,
-            delegated_to_planner=True,
+        return _attach_skill(
+            ThinkingTurn(
+                thinking=True,
+                thinking_move=_characterize(stages),
+                tool_use="none",
+                stages=stages,
+                planner_temperatures=dict(PLANNER_STAGE_TEMPERATURES),
+                rollups=rollups,
+                delegated_to_planner=True,
+            ),
+            skill,
         )
 
     outcome = run_tool_turn(
@@ -496,7 +553,7 @@ def run_thinking_turn(
             stopped.delegated_to_planner = True
             stopped.refused = False
             stopped.clarifying = False
-        return stopped
+        return _attach_skill(stopped, skill)
 
     chosen_url = None
     for call in outcome.calls:
@@ -528,10 +585,19 @@ def run_thinking_turn(
         turn.visible = None
         turn.delegated_to_planner = True
         turn.evidence_text = outcome.evidence_text
-    return turn
+    return _attach_skill(turn, skill)
 
 
-def attach_thinking_splice(session, planner, planner_tok, *, fixture_path=None, clock=None):
+def attach_thinking_splice(
+    session,
+    planner,
+    planner_tok,
+    *,
+    fixture_path=None,
+    clock=None,
+    skills_enabled: bool = False,
+    skills_dir=None,
+):
     """Decode-side hook used only when thinking is enabled.
 
     The frozen generator still runs once, with the session temperature table.
@@ -586,6 +652,8 @@ def attach_thinking_splice(session, planner, planner_tok, *, fixture_path=None, 
             fetch_backend=fetch_backend,
             clock=clock,
             history_text=_history_text(session),
+            skills_enabled=skills_enabled,
+            skills_dir=skills_dir,
         )
         session.last_thinking = {
             "thinking_move": outcome.thinking_move,
@@ -594,6 +662,16 @@ def attach_thinking_splice(session, planner, planner_tok, *, fixture_path=None, 
             "rollups": outcome.rollups,
             "planner_temperatures": outcome.planner_temperatures,
             "calls": [call["name"] for call in outcome.calls],
+            "skill": outcome.skill_name,
+            "skill_selected_by": outcome.selected_by,
+        }
+        session.last_skill = {
+            "loaded": bool(outcome.skill_body),
+            "name": outcome.skill_name,
+            "selected_by": outcome.selected_by,
+            "path": outcome.skill_path,
+            "truncated": outcome.skill_truncated,
+            "body_chars": len(outcome.skill_body),
         }
         session.last_tool_trace = {
             "calls": outcome.calls,
@@ -602,15 +680,7 @@ def attach_thinking_splice(session, planner, planner_tok, *, fixture_path=None, 
         }
         decoded = original_decode(level0, prefix)
         seq_len = int(decoded.shape[-1]) if hasattr(decoded, "shape") else len(decoded)
-        extra = {"policy_mode": "thinking"}
-        if outcome.evidence_text:
-            extra["evidence_text"] = outcome.evidence_text
-            if not outcome.use_composer:
-                extra["tool_evidence"] = outcome.evidence_text
-        if outcome.visible:
-            extra["composed_body"] = outcome.visible
-        if outcome.use_composer:
-            extra["composed_body"] = outcome.visible
+        extra = planner_extra_from_turn(outcome)
         planned = plan_post_prefix_tokens(
             prefix,
             pad_id,
@@ -654,6 +724,7 @@ def attach_thinking_splice(session, planner, planner_tok, *, fixture_path=None, 
     session.splice_attached = True
     session.thinking_attached = True
     session.thinking = True
+    session.skills_attached = bool(skills_enabled)
     return session
 
 

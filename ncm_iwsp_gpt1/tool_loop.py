@@ -3,6 +3,9 @@
 Gates run first. At most three tool calls follow, then one composed reply.
 HTTP does not live here: backends are injected, and the default backends do
 not connect. The official generator is not called from this module.
+
+When skills are enabled and thinking is not, this same hook loads one
+SKILL.md after the gates. It does not replace the tool choice.
 """
 
 from __future__ import annotations
@@ -179,7 +182,70 @@ def run_tool_turn(
     )
 
 
-def attach_tool_splice(session, planner, planner_tok, *, fixture_path=None, clock=None):
+def skill_turn_blocked(outcome: ToolTurn) -> bool:
+    """Policy short-circuits do not load a skill body."""
+    if outcome.refused or outcome.clarifying:
+        return True
+    if outcome.visible and not outcome.calls and not outcome.delegated_to_planner:
+        return True
+    return False
+
+
+def prepare_decode_turn(
+    user_text: str,
+    *,
+    tools_enabled: bool = True,
+    skills_enabled: bool = False,
+    skills_dir=None,
+    search_backend=None,
+    fetch_backend=None,
+    clock=None,
+    history_text: str = "",
+):
+    """Existing tool routing, then at most one skill when skills are on.
+
+    Thinking does not use this function. When both thinking and skills are
+    on, the thinking path selects the skill itself.
+    """
+    outcome = run_tool_turn(
+        user_text,
+        tools_enabled=tools_enabled,
+        search_backend=search_backend,
+        fetch_backend=fetch_backend,
+        clock=clock,
+        history_text=history_text,
+    )
+    skill = None
+    if skills_enabled and not skill_turn_blocked(outcome):
+        from ncm_iwsp_gpt1.skills import select_and_load
+
+        skill = select_and_load(user_text, skills_dir, selected_by="decode")
+    return outcome, skill
+
+
+def planner_extra_from_tool(outcome: ToolTurn, skill=None) -> dict:
+    """Planner kwargs. The skill body is not the composed tool reply."""
+    extra = {}
+    if outcome.use_composer:
+        extra["composed_body"] = outcome.visible
+        extra["evidence_text"] = outcome.evidence_text
+    if skill is not None and getattr(skill, "body", ""):
+        extra["skill_text"] = skill.body
+        extra["skill_name"] = skill.name
+    return extra
+
+
+def attach_tool_splice(
+    session,
+    planner,
+    planner_tok,
+    *,
+    fixture_path=None,
+    clock=None,
+    tools_enabled: bool = True,
+    skills_enabled: bool = False,
+    skills_dir=None,
+):
     """Decode-side hook used only when tools are enabled.
 
     The frozen generator still runs once. Tool traces are not written into
@@ -223,9 +289,11 @@ def attach_tool_splice(session, planner, planner_tok, *, fixture_path=None, cloc
 
     def hooked(level0, prefix):
         user_text = getattr(session, "pending_user_text", None) or ""
-        outcome = run_tool_turn(
+        outcome, skill = prepare_decode_turn(
             user_text,
-            tools_enabled=True,
+            tools_enabled=tools_enabled,
+            skills_enabled=skills_enabled,
+            skills_dir=skills_dir,
             search_backend=search_backend,
             fetch_backend=fetch_backend,
             clock=clock,
@@ -236,12 +304,17 @@ def attach_tool_splice(session, planner, planner_tok, *, fixture_path=None, cloc
             "delegated_to_planner": outcome.delegated_to_planner,
             "use_composer": outcome.use_composer,
         }
+        session.last_skill = {
+            "loaded": skill is not None,
+            "name": None if skill is None else skill.name,
+            "selected_by": "" if skill is None else skill.selected_by,
+            "path": "" if skill is None else skill.path,
+            "truncated": False if skill is None else bool(skill.truncated),
+            "body_chars": 0 if skill is None else len(skill.body),
+        }
         decoded = original_decode(level0, prefix)
         seq_len = int(decoded.shape[-1]) if hasattr(decoded, "shape") else len(decoded)
-        extra = {}
-        if outcome.use_composer:
-            extra["composed_body"] = outcome.visible
-            extra["evidence_text"] = outcome.evidence_text
+        extra = planner_extra_from_tool(outcome, skill)
         planned = plan_post_prefix_tokens(
             prefix,
             pad_id,
@@ -270,17 +343,24 @@ def attach_tool_splice(session, planner, planner_tok, *, fixture_path=None, cloc
         )
         n_cond = official_nonpad_span(prefix, pad_id)
         context = planner_context_ids(prefix, pad_id, eos_id, open_ids)
+        if outcome.use_composer:
+            splice_path = "decode-side-instruct-tools"
+        elif skill is not None:
+            splice_path = "decode-side-instruct-skills"
+        else:
+            splice_path = "decode-side-instruct"
         session.last_splice = {
             "n_cond": int(n_cond),
             "plan_len": int(planned.shape[-1]) if hasattr(planned, "shape") else len(planned),
             "context_len": int(len(context)),
             "tail_reserve": int(WINDOW_TAIL_RESERVE),
-            "path": "decode-side-instruct-tools" if outcome.use_composer else "decode-side-instruct",
+            "path": splice_path,
         }
         return spliced
 
     session._decode_ids = hooked
     session.reply = reply_with_user
     session.splice_attached = True
-    session.tools_attached = True
+    session.tools_attached = bool(tools_enabled)
+    session.skills_attached = bool(skills_enabled)
     return session
