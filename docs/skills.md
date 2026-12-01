@@ -12,6 +12,7 @@ Pass a skill directory with `--skills-dir`, or set `skills.directory` in the con
 
 ```bash
 scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "How do I boil an egg?"
+scripts/skill_chat.sh --skills-dir skills --prompt "Walk me through how to merge pdf files."
 ```
 
 The helper only adds `--skills` to `scripts/official_chat.sh`. Checkpoints stay in the same environment variables as official chat. The same flags without the helper:
@@ -40,13 +41,13 @@ skills:
 
 ```text
 skills/
-  boil-egg/
+  pdf/
     SKILL.md
-  hk-clock/
+  docx/
     SKILL.md
 ```
 
-Each immediate subdirectory needs a `SKILL.md`. A library with no `SKILL.md`, a skill folder that omits that file, or a file without closed frontmatter fails before the generator checkpoint is opened. Hidden directories are ignored. The sample library used by tests is `tests/fixtures/skills/`.
+Each immediate subdirectory needs a `SKILL.md`. A library with no `SKILL.md`, a skill folder that omits that file, or a file without closed frontmatter fails before the generator checkpoint is opened. Hidden directories are ignored. The official Model N 0.2 library is the repository-root `skills/` directory. Pass `--skills --skills-dir skills` to use it (`skills.directory` still applies only when `--skills` is also set). The migration record is `docs/skills-migration-manifest.md`. The sample library used by unit tests is `tests/fixtures/skills/` and is not the official pack.
 
 Frontmatter:
 

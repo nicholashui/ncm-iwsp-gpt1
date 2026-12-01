@@ -1,0 +1,80 @@
+generated_at: 2026-12-02 07:15 HKT
+included: 9
+compressed_from_installed: 41
+pack_total: 50
+catalog_reviewed: 511
+catalog_excluded: 502
+live_reviewed: 68
+live_excluded: 18
+manifest_rows: 579
+arithmetic_pack: 9 include + 41 compress = 50
+arithmetic_catalog: 511 reviewed, 502 excluded, 9 also listed as include (the required 9)
+body_utf8_min: 538
+body_utf8_max: 1498
+excluded_by_bucket:
+  platform_locked: 229
+  pstack_plugin: 99
+  connector: 59
+  duplicate: 38
+  cursor_managed: 32
+  site_playbook: 22
+  book_prose: 21
+  library_tool_locked: 7
+  covered_by_included_skill: 6
+  requires_unavailable_runtime: 3
+  cursor_managed_or_plugin: 2
+  grok_bot_or_github_only: 1
+  not_procedure_guidance: 1
+included_slugs:
+  - pdf (1193 utf8)
+  - docx (1035 utf8)
+  - xlsx (1019 utf8)
+  - frontend-design (1084 utf8)
+  - dataviz (1089 utf8)
+  - web-gui-tester (1013 utf8)
+  - systems-thinking (1120 utf8)
+  - structured-problem-framing (1462 utf8)
+  - unknown-situation-handler (1496 utf8)
+compressed_slugs:
+  - thinking-model (1389 utf8)
+  - plan-then-act (752 utf8)
+  - requirements-clarification-first (872 utf8)
+  - formal-vs-gray-inference (863 utf8)
+  - evidence-gated-claims (684 utf8)
+  - adversarial-assumption-challenge (793 utf8)
+  - reasoning-effort-selection (751 utf8)
+  - untrusted-content-discipline (737 utf8)
+  - memory-hygiene (665 utf8)
+  - deep-research-protocol (814 utf8)
+  - source-evaluation-and-citation (640 utf8)
+  - research-report-structure (583 utf8)
+  - multi-angle-review (640 utf8)
+  - observe-behavior-verification (707 utf8)
+  - systematic-instrumented-debug (650 utf8)
+  - defensive-change-security-review (743 utf8)
+  - reproducibility-hygiene (605 utf8)
+  - causal-command-reasoner (1498 utf8)
+  - estimand-clarification (669 utf8)
+  - dag-first-identification (817 utf8)
+  - calibrated-causal-language (873 utf8)
+  - causal-detective (813 utf8)
+  - prior-elicitation (823 utf8)
+  - bayesian-estimation-gates (883 utf8)
+  - bayesian-workflow (860 utf8)
+  - causal-refutation-and-sensitivity (898 utf8)
+  - algorithms (1191 utf8)
+  - advanced-data-structures (635 utf8)
+  - sorting-algorithms (622 utf8)
+  - graph-algorithms (635 utf8)
+  - string-algorithms (538 utf8)
+  - trees-and-heaps (561 utf8)
+  - dynamic-programming (574 utf8)
+  - parameterized-algorithms (572 utf8)
+  - computer-vision-algorithms (575 utf8)
+  - data-mining-algorithms (562 utf8)
+  - game-algorithms (618 utf8)
+  - robotics-algorithms (586 utf8)
+  - signal-algorithms (593 utf8)
+  - metaheuristics-swarm (628 utf8)
+  - agi-architectures (716 utf8)
+all_bodies_le_1500_utf8: yes
