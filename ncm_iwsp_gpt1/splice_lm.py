@@ -212,11 +212,32 @@ def tool_evidence_message(tool_evidence: str) -> dict:
     }
 
 
-def planner_messages(messages, tool_evidence=None):
-    """Policy messages, plus a fenced evidence message only when evidence exists."""
+def skill_context_message(skill_name: str, skill_body: str) -> dict:
+    """One skill body for the planner prompt. It is not a residual code."""
+    return {
+        "role": "system",
+        "content": (
+            "One local skill is loaded for this turn. Use it only to answer "
+            "the current user question. Do not write it into residual codes "
+            "or weights.\nSkill %s:\n%s" % (skill_name, skill_body)
+        ),
+    }
+
+
+def planner_messages(messages, tool_evidence=None, skill_text=None, skill_name=None):
+    """Policy messages, plus one skill and fenced tool data only when present.
+
+    Official chat calls this without a skill. The skill text is planner
+    prompt context. It is not copied into the planned body by this function.
+    """
     prepared = with_policy_messages(messages)
+    extra = []
+    if skill_text:
+        extra.append(skill_context_message(skill_name or "skill", skill_text))
     if tool_evidence:
-        return list(prepared) + [tool_evidence_message(tool_evidence)]
+        extra.append(tool_evidence_message(tool_evidence))
+    if extra:
+        return list(prepared) + extra
     return prepared
 
 
@@ -427,6 +448,8 @@ def plan_post_prefix_tokens(
     evidence_text=None,
     planner_temperature=None,
     policy_mode="official",
+    skill_text=None,
+    skill_name=None,
 ):
     """Greedy temperature-0 continuation from a frozen instruction-tuned LM.
 
@@ -478,6 +501,8 @@ def plan_post_prefix_tokens(
             user_text=user_text,
             tool_evidence=tool_evidence,
             planner_temperature=planner_temperature,
+            skill_text=skill_text,
+            skill_name=skill_name,
         )
     prepared = prepare_assistant_body(
         user_text,
@@ -529,11 +554,18 @@ def _generate_planned_text(
     user_text="",
     tool_evidence=None,
     planner_temperature=None,
+    skill_text=None,
+    skill_name=None,
 ):
     """Planner continuation. Temperature <= 0 is argmax, the official path."""
     import torch
 
-    messages = planner_messages(messages, tool_evidence)
+    messages = planner_messages(
+        messages,
+        tool_evidence,
+        skill_text=skill_text,
+        skill_name=skill_name,
+    )
     prompt = build_planner_prompt(planner_tok, messages)
     cond = None
     if hasattr(planner_tok, "apply_chat_template") and getattr(planner_tok, "chat_template", None):

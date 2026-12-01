@@ -30,7 +30,8 @@ the Assistant body. The official reply slice then keeps the Assistant span.
 Dialogue mode and --prefix-head are required. Temperature 0 is argmax.
 This command stops if the prefix head is missing. It does not switch to
 another level-0 source. Level 0 is the coarsest concept, not the bottom
-residual. --thinking is optional and off by default.
+residual. --thinking, --tools, and --skills are optional and off by default.
+--skills loads one SKILL.md on demand. It does not change official chat.
 
 The planner is TinyLlama/TinyLlama-1.1B-Chat-v1.0 (Apache-2.0). Download
 it separately. Its weights are not part of this repository.
@@ -232,6 +233,22 @@ def add_parser_arguments(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument(
+        "--skills",
+        action="store_true",
+        help=(
+            "optional decode-side skills; default is off. "
+            "Loads one SKILL.md on demand. Official chat does not set this."
+        ),
+    )
+    parser.add_argument(
+        "--skills-dir",
+        default=None,
+        help=(
+            "directory of skill folders, each with one SKILL.md. "
+            "Used only with --skills. Overrides skills.directory in the config."
+        ),
+    )
+    parser.add_argument(
         "--infini-attention",
         action="store_true",
         help=(
@@ -259,6 +276,20 @@ def add_parser_arguments(parser: argparse.ArgumentParser) -> None:
             "Do not point this at the official TinyLlama weight file."
         ),
     )
+
+
+def splice_route(thinking: bool, tools: bool, skills: bool) -> str:
+    """Which existing decode hook runs. Skills do not add an orchestrator.
+
+    Thinking wins when it is on, including when skills are also on, so the
+    thinking path is the one that selects a skill. Skills without thinking
+    reuse the tool splice hook and do not enable tools by themselves.
+    """
+    if thinking:
+        return "thinking"
+    if tools or skills:
+        return "tool-splice"
+    return "official"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -300,6 +331,23 @@ def execute(args) -> int:
         return 2
     if _audit_sources() != 0:
         return 2
+
+    skills_enabled = bool(getattr(args, "skills", False))
+    skills_dir = None
+    if skills_enabled:
+        from ncm_iwsp_gpt1.config import load_config as _load_config
+        from ncm_iwsp_gpt1.skills import SkillError, active_skills_directory, index_skills
+
+        try:
+            skills_dir = active_skills_directory(
+                True,
+                getattr(args, "skills_dir", None),
+                _load_config(args.config),
+            )
+            index_skills(skills_dir)
+        except (SkillError, ValueError, OSError) as exc:
+            print("FAIL %s" % exc, file=sys.stderr, flush=True)
+            return 2
 
     planner_dir = Path(args.planner_dir or os.environ.get("NCM_PLANNER_DIR", DEFAULT_PLANNER))
     try:
@@ -362,7 +410,12 @@ def execute(args) -> int:
         level_temperatures=level_temperatures,
         thinking=bool(getattr(args, "thinking", False)),
     )
-    if bool(getattr(args, "thinking", False)):
+    route = splice_route(
+        bool(getattr(args, "thinking", False)),
+        bool(getattr(args, "tools", False)),
+        skills_enabled,
+    )
+    if route == "thinking":
         from ncm_iwsp_gpt1.thinking_loop import attach_thinking_splice
 
         attach_thinking_splice(
@@ -370,8 +423,10 @@ def execute(args) -> int:
             planner,
             planner_tok,
             fixture_path=getattr(args, "tool_fixtures", None),
+            skills_enabled=skills_enabled,
+            skills_dir=skills_dir,
         )
-    elif bool(getattr(args, "tools", False)):
+    elif route == "tool-splice":
         from ncm_iwsp_gpt1.tool_loop import attach_tool_splice
 
         attach_tool_splice(
@@ -379,6 +434,9 @@ def execute(args) -> int:
             planner,
             planner_tok,
             fixture_path=getattr(args, "tool_fixtures", None),
+            tools_enabled=bool(getattr(args, "tools", False)),
+            skills_enabled=skills_enabled,
+            skills_dir=skills_dir,
         )
     else:
         attach_decode_splice(session, planner, planner_tok)

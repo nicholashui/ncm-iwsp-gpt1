@@ -36,3 +36,5 @@ scripts/tool_chat.sh --tool-fixtures tests/fixtures/tools/bundle.json --prompt "
 `scripts/official_chat.sh` remains temperature 0 with no tools flag. Offline tests live under `tests/fixtures/tools/` and do not use the network.
 
 Thinking mode, also off by default, calls this same loop. The coarse stage decides whether a tool is needed. The fine stage forms the query, chooses a URL, and synthesizes. It does not register a second search stack. See `docs/thinking.md`.
+
+Skills, also off by default, hook into this same routing. They do not add a tool and they do not replace one. With `--skills` and without `--thinking`, a matching `SKILL.md` is loaded after the gates and the tool choice. The visible reply stays the grounded tool reply when a tool ran. See `docs/skills.md`.

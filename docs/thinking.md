@@ -37,3 +37,7 @@ scripts/thinking_chat.sh --tool-fixtures tests/fixtures/tools/bundle.json --prom
 Partial residual sketches can be captured from `generate` when a caller passes a list. Whether those sketches are readable to a person is not measured here, because that needs the official checkpoints. They are not required for the scope decision, and they are not written back into VQ codes.
 
 The example VQ schedule is unchanged: coarse 0.2, fine 0.75, `linear_level_index`. Official sampling with thinking off remains the scalar 0. `predict_level0` stays false. The frozen generator, prefix head, and TinyLlama weights are not trained for this preview.
+
+## Skills
+
+Skills are a separate flag and stay off here unless `--skills` is also set. When both are on, this thinking path selects and loads one `SKILL.md` after the concept stage expands. A stop (greeting, refusal, or clarification) does not read a skill body. The skill does not replace `web_search`, `fetch_url`, `calculator`, or `current_datetime`. See `docs/skills.md`.

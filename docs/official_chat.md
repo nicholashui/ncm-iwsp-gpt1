@@ -82,6 +82,18 @@ Thinking then runs three semantic stages — concept, structure, and wording —
 
 `scripts/thinking_chat.sh` is an optional wrapper that adds `--thinking`. It reuses the tool loop from `docs/tool_use.md`. Search and fetch stay on fixtures unless a backend is injected. No live search vendor is registered. See `docs/thinking.md`.
 
+## Optional skills (Model N 0.2 preview)
+
+Skills are off unless `--skills` is passed. `scripts/official_chat.sh` does not pass that flag. With skills off, this official path does not open a `SKILL.md` file. The package display name stays Model N 0.1. This preview does not change official 0.1 chat.
+
+The directory is `--skills-dir`, or `skills.directory` in the config when the flag is omitted. The config key does not enable skills. `--skills-dir` wins when both are set. A missing directory, a skill folder without `SKILL.md`, or an invalid skill file fails before the generator checkpoint is opened.
+
+One skill body is loaded on demand. The 512-token generator and the planner's about 2048-token context cannot hold a library. Discovery reads frontmatter only. The selected body is planner-prompt context. It is not written into residual VQ codes, frozen weights, or a generator SFT or LoRA. `predict_level0` stays false.
+
+When `--thinking` and `--skills` are both set, the thinking path selects and loads the skill. Skills do not add a second orchestrator. The four read-only tools keep their routing. When a tool and a skill both apply, the visible reply stays the grounded tool reply.
+
+`scripts/skill_chat.sh` is an optional wrapper that adds `--skills`. See `docs/skills.md`.
+
 ## Optional Infini-attention (Model N 0.2)
 
 Infini-attention is off unless `--infini-attention` is passed. `scripts/official_chat.sh` does not pass that flag. With it off, the planner is the unchanged TinyLlama attention stack. The package display name stays Model N 0.1.
