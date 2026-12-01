@@ -30,7 +30,7 @@ the Assistant body. The official reply slice then keeps the Assistant span.
 Dialogue mode and --prefix-head are required. Temperature 0 is argmax.
 This command stops if the prefix head is missing. It does not switch to
 another level-0 source. Level 0 is the coarsest concept, not the bottom
-residual. --thinking, --tools, and --skills are optional and off by default.
+residual. --thinking, --tools, --skills, --rsi, and --memory are optional and off by default.
 --skills loads one SKILL.md on demand. It does not change official chat.
 
 The planner is TinyLlama/TinyLlama-1.1B-Chat-v1.0 (Apache-2.0). Download
@@ -276,6 +276,61 @@ def add_parser_arguments(parser: argparse.ArgumentParser) -> None:
             "Do not point this at the official TinyLlama weight file."
         ),
     )
+    parser.add_argument(
+        "--rsi",
+        action="store_true",
+        help=(
+            "optional Model N 0.2 harness loop; default is off. "
+            "Inference loads a frozen harness and runs once."
+        ),
+    )
+    parser.add_argument(
+        "--rsi-harness",
+        default=None,
+        help="harness JSON used only with --rsi. Default is the H0 harness.",
+    )
+    parser.add_argument(
+        "--rsi-sim",
+        default=None,
+        help="optimizer-side self-improvement memory. Not the user memory buffer. Not read at inference.",
+    )
+    parser.add_argument(
+        "--rsi-user-memory",
+        default=None,
+        help="optional user-facing memory. Used only with --rsi. Not the SIM store.",
+    )
+    parser.add_argument(
+        "--memory",
+        action="store_true",
+        help="optional Model N 0.2 long-term memory; default is off",
+    )
+    parser.add_argument(
+        "--memory-dir",
+        default=None,
+        help="memory directory (env NCM_MEMORY_DIR). Not an official checkpoint path.",
+    )
+    parser.add_argument(
+        "--memory-reader",
+        choices=("planner", "ncm"),
+        default="planner",
+        help=(
+            "single-chunk reader for --memory. "
+            "planner is the phase-1 default. ncm is a comparison hook and stays off unless selected."
+        ),
+    )
+
+
+def splice_mode(args) -> str:
+    """Which outer hook official chat attaches. Each preview stays off unless asked."""
+    if bool(getattr(args, "memory", False)):
+        return "memory"
+    if bool(getattr(args, "thinking", False)):
+        return "thinking"
+    if bool(getattr(args, "tools", False)):
+        return "tools"
+    if bool(getattr(args, "rsi", False)):
+        return "rsi"
+    return "official"
 
 
 def splice_route(thinking: bool, tools: bool, skills: bool) -> str:
@@ -349,6 +404,16 @@ def execute(args) -> int:
             print("FAIL %s" % exc, file=sys.stderr, flush=True)
             return 2
 
+    memory_dir = None
+    if bool(getattr(args, "memory", False)):
+        from ncm_iwsp_gpt1.memory.paths import MemoryError, resolve_memory_dir
+
+        try:
+            memory_dir = resolve_memory_dir(getattr(args, "memory_dir", None), enabled=True)
+        except MemoryError as exc:
+            print("FAIL %s" % exc, file=sys.stderr, flush=True)
+            return 2
+
     planner_dir = Path(args.planner_dir or os.environ.get("NCM_PLANNER_DIR", DEFAULT_PLANNER))
     try:
         weights = planner_weight_path(planner_dir)
@@ -410,12 +475,25 @@ def execute(args) -> int:
         level_temperatures=level_temperatures,
         thinking=bool(getattr(args, "thinking", False)),
     )
-    route = splice_route(
-        bool(getattr(args, "thinking", False)),
-        bool(getattr(args, "tools", False)),
-        skills_enabled,
-    )
-    if route == "thinking":
+    mode = splice_mode(args)
+    # Skills do not add an orchestrator. Memory and RSI keep their own hooks.
+    # Thinking selects the skill when both are on. Skills alone reuse the tool
+    # splice hook and do not enable tools by themselves.
+    skills_on_tool_hook = skills_enabled and mode not in ("memory", "thinking", "rsi")
+    if mode == "memory":
+        from ncm_iwsp_gpt1.memory.loop import attach_memory_splice
+
+        attach_memory_splice(
+            session,
+            planner,
+            planner_tok,
+            memory_dir=memory_dir,
+            fixture_path=getattr(args, "tool_fixtures", None),
+            reader_backend=str(getattr(args, "memory_reader", "planner") or "planner"),
+            thinking=bool(getattr(args, "thinking", False)),
+            tools=bool(getattr(args, "tools", False)),
+        )
+    elif mode == "thinking":
         from ncm_iwsp_gpt1.thinking_loop import attach_thinking_splice
 
         attach_thinking_splice(
@@ -426,7 +504,7 @@ def execute(args) -> int:
             skills_enabled=skills_enabled,
             skills_dir=skills_dir,
         )
-    elif route == "tool-splice":
+    elif mode == "tools" or skills_on_tool_hook:
         from ncm_iwsp_gpt1.tool_loop import attach_tool_splice
 
         attach_tool_splice(
@@ -437,6 +515,16 @@ def execute(args) -> int:
             tools_enabled=bool(getattr(args, "tools", False)),
             skills_enabled=skills_enabled,
             skills_dir=skills_dir,
+        )
+    elif mode == "rsi":
+        from ncm_iwsp_gpt1.rsi_harness import attach_rsi_splice
+
+        attach_rsi_splice(
+            session,
+            planner,
+            planner_tok,
+            harness_path=getattr(args, "rsi_harness", None),
+            user_memory_path=getattr(args, "rsi_user_memory", None),
         )
     else:
         attach_decode_splice(session, planner, planner_tok)
