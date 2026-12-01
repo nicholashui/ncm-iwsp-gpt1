@@ -89,3 +89,11 @@ Infini-attention is off unless `--infini-attention` is passed. `scripts/official
 The option replaces planner multi-head attention with segment-local causal attention plus a fixed-size compressive memory. It does not train the frozen generator. Weights for a trained copy live under a `model-n-0.2-infini` directory and are loaded with `--infini-checkpoint`. Do not point that training output at the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`).
 
 `scripts/infini_chat.sh` is an optional wrapper that adds `--infini-attention`. Training notes for a Kaggle T4 session are in `docs/model_n_0_2_infini.md`.
+
+## Optional harness RSI (Model N 0.2 preview)
+
+Harness RSI is off unless `--rsi` is passed. `scripts/official_chat.sh` does not pass that flag. With it off, this path stays the frozen Model N 0.1 decode-side chat. The package display name stays Model N 0.1.
+
+The preview edits an outer harness file only: thinking clauses, tool rules, optional user-memory rules, and planner-side policy text. It does not train, and it does not write generator, prefix-head, or planner weights. Proposals are recorded JSON files. Inference loads the accepted harness, freezes it, and runs one pass. A short-greeting regression blocks promotion. Optimizer memory is a separate file from any user-facing memory buffer.
+
+`scripts/rsi_chat.sh` is an optional wrapper that adds `--rsi`. See `docs/rsi.md`.

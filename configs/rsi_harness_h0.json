@@ -1,0 +1,34 @@
+{
+  "name": "h0",
+  "frozen": false,
+  "clauses": [
+    {
+      "id": "thinking-scope",
+      "surface": "thinking_prompt",
+      "text": "A concept stage stops on a short social turn, a refusal, or one clarifying question. A self-contained question may expand.",
+      "used_by": ["thinking"],
+      "active": true
+    },
+    {
+      "id": "tool-default-off",
+      "surface": "tool_rule",
+      "text": "Read-only tools stay uncalled unless the turn needs a search, a page, a calculation, or the clock.",
+      "used_by": ["web_search", "fetch_url", "calculator", "current_datetime"],
+      "active": true
+    },
+    {
+      "id": "memory-user-split",
+      "surface": "memory_rule",
+      "text": "Optional user memory stores only turns the user asked to keep. Optimizer notes stay in a separate store.",
+      "used_by": ["user_memory"],
+      "active": true
+    },
+    {
+      "id": "planner-social",
+      "surface": "planner_policy",
+      "text": "Keep the official short social reply for a greeting, thanks, or goodbye.",
+      "used_by": ["planner"],
+      "active": true
+    }
+  ]
+}

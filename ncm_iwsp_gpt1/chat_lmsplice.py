@@ -30,7 +30,7 @@ the Assistant body. The official reply slice then keeps the Assistant span.
 Dialogue mode and --prefix-head are required. Temperature 0 is argmax.
 This command stops if the prefix head is missing. It does not switch to
 another level-0 source. Level 0 is the coarsest concept, not the bottom
-residual. --thinking is optional and off by default.
+residual. --thinking, --tools, and --rsi are optional and off by default.
 
 The planner is TinyLlama/TinyLlama-1.1B-Chat-v1.0 (Apache-2.0). Download
 it separately. Its weights are not part of this repository.
@@ -259,6 +259,40 @@ def add_parser_arguments(parser: argparse.ArgumentParser) -> None:
             "Do not point this at the official TinyLlama weight file."
         ),
     )
+    parser.add_argument(
+        "--rsi",
+        action="store_true",
+        help=(
+            "optional Model N 0.2 harness loop; default is off. "
+            "Inference loads a frozen harness and runs once."
+        ),
+    )
+    parser.add_argument(
+        "--rsi-harness",
+        default=None,
+        help="harness JSON used only with --rsi. Default is the H0 harness.",
+    )
+    parser.add_argument(
+        "--rsi-sim",
+        default=None,
+        help="optimizer-side self-improvement memory. Not the user memory buffer. Not read at inference.",
+    )
+    parser.add_argument(
+        "--rsi-user-memory",
+        default=None,
+        help="optional user-facing memory. Used only with --rsi. Not the SIM store.",
+    )
+
+
+def splice_mode(args) -> str:
+    """Which outer hook official chat attaches. RSI stays off unless asked."""
+    if bool(getattr(args, "thinking", False)):
+        return "thinking"
+    if bool(getattr(args, "tools", False)):
+        return "tools"
+    if bool(getattr(args, "rsi", False)):
+        return "rsi"
+    return "official"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -362,7 +396,8 @@ def execute(args) -> int:
         level_temperatures=level_temperatures,
         thinking=bool(getattr(args, "thinking", False)),
     )
-    if bool(getattr(args, "thinking", False)):
+    mode = splice_mode(args)
+    if mode == "thinking":
         from ncm_iwsp_gpt1.thinking_loop import attach_thinking_splice
 
         attach_thinking_splice(
@@ -371,7 +406,7 @@ def execute(args) -> int:
             planner_tok,
             fixture_path=getattr(args, "tool_fixtures", None),
         )
-    elif bool(getattr(args, "tools", False)):
+    elif mode == "tools":
         from ncm_iwsp_gpt1.tool_loop import attach_tool_splice
 
         attach_tool_splice(
@@ -379,6 +414,16 @@ def execute(args) -> int:
             planner,
             planner_tok,
             fixture_path=getattr(args, "tool_fixtures", None),
+        )
+    elif mode == "rsi":
+        from ncm_iwsp_gpt1.rsi_harness import attach_rsi_splice
+
+        attach_rsi_splice(
+            session,
+            planner,
+            planner_tok,
+            harness_path=getattr(args, "rsi_harness", None),
+            user_memory_path=getattr(args, "rsi_user_memory", None),
         )
     else:
         attach_decode_splice(session, planner, planner_tok)
