@@ -97,3 +97,9 @@ Harness RSI is off unless `--rsi` is passed. `scripts/official_chat.sh` does not
 The preview edits an outer harness file only: thinking clauses, tool rules, optional user-memory rules, and planner-side policy text. It does not train, and it does not write generator, prefix-head, or planner weights. Proposals are recorded JSON files. Inference loads the accepted harness, freezes it, and runs one pass. A short-greeting regression blocks promotion. Optimizer memory is a separate file from any user-facing memory buffer.
 
 `scripts/rsi_chat.sh` is an optional wrapper that adds `--rsi`. See `docs/rsi.md`.
+
+## Optional long-term memory (Model N 0.2 preview)
+
+Memory is off unless `--memory` is passed. `scripts/official_chat.sh` does not pass that flag. With memory off, this official path stays the frozen Model N 0.1 decode-side chat. The package display name stays Model N 0.1.
+
+The preview stores explicit facts, raw dialogue turns, and user-provided document chunks outside the generator. It does not write them into residual VQ codes, and it does not add a tool name. `scripts/memory_chat.sh` is an optional wrapper that adds `--memory`. The directory is `--memory-dir` or `NCM_MEMORY_DIR`, never an official checkpoint path. See `docs/memory.md`.
