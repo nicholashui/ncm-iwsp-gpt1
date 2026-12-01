@@ -67,6 +67,8 @@ _TRAINING_MODULES = (
     "ncm_iwsp_gpt1/prefix_level0.py",
     # Model N 0.2 continual pre-training of a TinyLlama copy. Not the writer loop.
     "ncm_iwsp_gpt1/infini_pretrain.py",
+    # Model N 0.2 planner-LoRA GRPO. The frozen generator is not in this optimizer.
+    "ncm_iwsp_gpt1/model_n_0_2/train.py",
 )
 
 
