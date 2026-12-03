@@ -293,6 +293,9 @@ Hidden split 的交叉熵只寫進 `hidden_metrics.jsonl`。`results.csv` 沒有
 | `docs/convert_from_gradient_checkpoint.md` | 公式、caveat、NicNicNic 與 Kaggle 指令 |
 | `docs/finetune_kaggle.md` | 上傳 init、接上 `artifacts/packed_windows.pt`、T4 預設、loss 怎麼比 |
 | `docs/chat.md` | 前綴頭延續、必要的 checkpoint、以及 packed / unigram 對照 |
+| `ncm_iwsp_gpt1/interp/` | Model N 0.2 多層 concept 可解釋性 Phase 1：hooks、cache、code/square lens、codebook 干預、審計報告 |
+| `docs/n02_multilevel_interpretability.md` | 工作台需求對應到 N 0.2 的說明 |
+| `configs/interp_smoke.yaml` | Phase 1 可解釋性切片設定，指向 runnable config |
 | `kaggle/train_prefix_level0.ipynb` | 前綴頭的 Kaggle notebook。`NICHOLAS_CONFIRMED` 維持 False。子程序帶 `PYTHONPATH`，cwd 是 repo |
 | `patches/time-budget-max-hours.patch` | Kaggle 資料集在 `f35e352` 上加的時間預算。本倉庫的訓練程式沒有套用 |
 | `artifacts/kaggle-prefix-level0-v2/` | version 2 的 `prefix_level0.pt`、指標，和 `val_ce_vs_unigram.svg` |
@@ -300,6 +303,20 @@ Hidden split 的交叉熵只寫進 `hidden_metrics.jsonl`。`results.csv` 沒有
 | `kaggle/convert_iwsp.ipynb` | 同一支腳本的 notebook 版，不提交 Kaggle job |
 | `kaggle/finetune_iwsp.py` | 新的微調腳本，只寫 `/kaggle/working`，需要 `--confirm` |
 | `kaggle/finetune_iwsp.ipynb` | 同一支微調腳本的 notebook，`NICHOLAS_CONFIRMED` 預設關閉 |
+
+## Model N 0.2 多層 concept 可解釋性（Phase 1）
+
+這是把「transformer 內部可解釋性工作台」對應到 NCM-iWSP-GPT1 / Model N 0.2 的第一刀，不是把 TransformerLens 或梯度訓練的 SAE 直接套上來。Concept 可以在 token / BPE、codebook、方形層級（1, 4, …, L）、殘差 VQ 深度，以及 generator 的概念格子上檢查與干預。細節與工作台對照表見 [`docs/n02_multilevel_interpretability.md`](docs/n02_multilevel_interpretability.md)。
+
+在已安裝 CPU PyTorch 的環境：
+
+```bash
+python -m ncm_iwsp_gpt1.interp hooks --context 512 --n-layer 12 --deferred
+python -m pytest tests/test_interp_hooks.py tests/test_interp_cache.py tests/test_interp_interventions.py
+python -m ncm_iwsp_gpt1.interp slice --config configs/interp_smoke.yaml --out runs/interp_smoke --device cpu
+```
+
+預設用 `configs/gpt1_data.yaml` 的縮小結構（context 32）與隨機初始化，不必載入完整權重。不要用這組程式改 Model N 0.1、`official_chat.sh`、凍結權重或 splice 目錄。
 
 ## 還沒解決的風險
 
