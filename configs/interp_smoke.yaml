@@ -1,0 +1,15 @@
+# Phase-1 interpretability slice. Uses the runnable NCM-iWSP-GPT1 config
+# (context 32, six square levels, codebook 64, 2 generator layers) so the
+# workbench runs on CPU without full Model N 0.2 weights.
+#
+# To point this at real converted weights later, keep the same keys and set:
+#   model_config: configs/target.yaml
+#   checkpoint: /path/to/converted_iwsp.pt
+# or the split tokenizer / generator / finetune paths accepted by chat.py.
+# Do not point this at official Model N 0.1 splice10 artifacts unless that
+# is an explicit, approved experiment.
+name: NCM-iWSP-GPT1-interp-smoke
+model_config: configs/gpt1_data.yaml
+checkpoint: null
+device: cpu
+seed: 0
