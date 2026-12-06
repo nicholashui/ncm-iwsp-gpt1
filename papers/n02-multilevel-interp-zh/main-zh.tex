@@ -1,0 +1,679 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[letterpaper,margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds,shapes.geometric}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{natbib}
+\usepackage{xcolor}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{placeins}
+\usepackage{fontspec}
+\usepackage{xeCJK}
+\usepackage{microtype}
+\usepackage{indentfirst}
+\usepackage{float}
+\usepackage[hidelinks,unicode,pdfencoding=auto]{hyperref}
+\usepackage{url}
+\setlength{\emergencystretch}{3em}
+
+\setmainfont{Latin Modern Roman}
+\setmonofont{Latin Modern Mono}
+\setsansfont{Latin Modern Sans}
+\setCJKmainfont{Noto Serif CJK TC}[
+  BoldFont={Noto Serif CJK TC Bold},
+  ItalicFont={Noto Serif CJK TC},
+  ItalicFeatures={FakeSlant=0.2},
+  BoldItalicFont={Noto Serif CJK TC Bold},
+  BoldItalicFeatures={FakeSlant=0.2}
+]
+\setCJKsansfont{Noto Sans CJK TC}[BoldFont={Noto Sans CJK TC Bold}]
+\setCJKmonofont{Noto Sans Mono CJK TC}[BoldFont={Noto Sans Mono CJK TC Bold}]
+
+\hypersetup{
+  pdftitle={Model N 0.2 的多層概念可解釋性：殘差向量量化碼上的具名鉤子、碼透鏡與程式化編輯審計（無需反向傳播）},
+  pdfauthor={Nicholas Hui}
+}
+
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.25em,topsep=0.3em}
+\setlist[enumerate]{leftmargin=1.4em,itemsep=0.25em,topsep=0.3em}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{1.2em}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\renewcommand{\refname}{參考文獻}
+\renewcommand{\abstractname}{摘要}
+\renewcommand{\figurename}{圖}
+\renewcommand{\tablename}{表}
+\renewcommand{\appendixname}{附錄}
+
+\newcommand{\NCM}{NCM}
+\newcommand{\sys}{NCM-iWSP-GPT1}
+\newcommand{\Mn}{Model~N~0.1}
+\newcommand{\Mnt}{Model~N~0.2}
+\newcommand{\Mnth}{Model~N~0.3}
+
+\title{\textbf{Model N 0.2 的多層概念可解釋性}：\\[0.25em]
+殘差向量量化碼上的具名鉤子、碼透鏡與程式化編輯審計\\[0.15em]
+（無需反向傳播）\\[0.55em]
+{\large Multi-level Concept Interpretability for Model N 0.2: Named Hooks, Code Lenses,\\[0.15em]
+and Programmed-Edit Audit on Residual Vector-Quantized Codes, without Backpropagation}}
+\author{Nicholas Hui}
+\date{2026年12月}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+本文完整說明 \Mnt{} 在 \sys{} 上的 Phase~1 多層概念可解釋性：一套與 iWSP 相容的工作台，把以 transformer 為中心的可解釋性計畫，重對應到殘差向量量化（VQ）碼、方形尺度網格，以及由粗到細的下一概念生成器。
+本套件\emph{並未}把 TransformerLens 或 SAE-Lens 直接套上模型~\citep{nanda2022transformerlens,bloom2024saelens}；梯度稀疏自編碼器~\citep{bricken2023monosemanticity}只作為可選的後續對照，並未在 Phase~1 實作。
+具名鉤子前綴涵蓋標記、碼本條目、方形層級、殘差 VQ 深度與生成器位點；前綴頭與規劃器鉤子已命名但 Phase~1 未採集。
+經 \texttt{hook\_points\_from\_spec}／\texttt{python -m ncm\_iwsp\_gpt1.interp hooks} 驗證、且無需載入 12/768 權重的目錄計數為：目標配置（上下文 $512$、$12$ 層）$423$ 個名稱，含延後名稱時 $426$；煙霧配置為 $109$。
+兩種原生透鏡取代殘差流反嵌入：方形解碼透鏡（\texttt{idx\_to\_z\_q\_upto}$(n)$ 經 VQ 解碼器）與生成器概念透鏡（區塊殘差與最終層正規化經各層碼本頭）。
+干預可在碼本／方形層級做修補、零／均值消融與程式化轉向；在一次程式化（非梯度）權重編輯之後，工作台會評估、審計、還原，並可迭代——即主要的 iWSP 迴圈~\citep{mehta2026iwsp,ok2026wsp}。
+此處回報的量測結果僅屬管線（plumbing）：pull request~\#23 上十二項 interp pytest 全綠（倉庫 \texttt{main} 的 squash 合併 \texttt{bbe2a6c}）；在 \texttt{configs/interp\_smoke.yaml} 下的隨機初始化煙霧切片，三個視窗任務的 patch-all 對數誤差絕對值最大為 $0.0$；以及一次程式化碼本轉向審計（$2026$-$12$-$03$~$12$:$33$:$20$ Asia/Hong\_Kong，位點 \texttt{vq.embeddings.0.weight[28]}），標記交叉熵 $10.475393\!\rightarrow\!10.550746$（$\Delta{+}0.075353$），logit\_diff $-1.349226\!\rightarrow\!-1.658872$（$\Delta{-}0.309646$），審計後權重已還原。
+依 $2026$-$12$-$05$ 總論定義，正式 \Mnt{} 是步數 $108{,}000$ 採納的 OpenWebText 下一概念生成器檢查點；多層可解釋性是倉庫 \texttt{main} 上預設關閉的預覽模組（PR~\#23），不是正式對話，也不是正式生成器權重。
+$300$ 例 Package~E 評估設計已清點為交給 Tester 的計畫，而非已評分戰役。
+全權重轉換檢查點品質切片、路徑修補、電路、SAE 對照、介面與額外任務族系均屬延後且未評分。
+\end{abstract}
+
+\section{導論}
+\label{sec:intro}
+
+下一概念建模（\NCM{}）把固定長度標記視窗編成一層層離散殘差碼，並由粗到細預測這些碼；同一方形層級內的碼在給定較早累積重建下可平行產生~\citep{kumbong2026ncm}。
+階層填滿後，凍結的向量量化解碼器把累積重建映回標記~\citep{vandenoord2017vqvae}。
+這種分解不是因果語言模型的下一標記預測~\citep{radford2018gpt,radford2019gpt2}，以 transformer 殘差流為中心的工作台也無法 1:1 搬過來~\citep{elhage2021mathematical,nanda2022transformerlens}。
+
+\sys{} 以 GPT-1 寬度實作 \NCM{}：$12$ 層、$768$ 隱維、$12$ 頭、上下文 $L{=}512$、$23$ 層方形殘差 VQ 配置 $[1,4,9,\ldots,484,512]$（共 $4307$ 格；$23^{2}{=}529$ 未用）、碼本大小 $4096$，以及填到 $50304$ 的 GPT-2 BPE~\citep{radford2019gpt2}。
+\texttt{predict\_level0} 為假：第 $0$ 層不是生成器目標。
+凍結 \Mn{} 的正式可讀對話路徑為：前綴頭 $\rightarrow$ 凍結生成器殘差碼 $\rightarrow$ VQ 解碼 $\rightarrow$ 解碼側 TinyLlama~1.1B Chat 拼接~\citep{zhang2024tinyllama,mehta2026iwsp}。
+即使存在 Model~N~0.2 預覽旗標，\texttt{MODEL\_NAME} 仍是字面字串 \texttt{Model N 0.1}；\texttt{official\_chat.sh} 不啟用 interp。
+
+依 $2026$-$12$-$05$ 採納定義，正式 \Mnt{} 是步數 $108{,}000$、格式 \texttt{ncm-iwsp-gpt1-finetune} 的 OpenWebText 下一概念生成器檢查點，\Mn{} 產物維持凍結，剩餘文件 epoch 未完成。
+多層概念可解釋性是以 squash PR~\href{https://github.com/nicholashui/ncm-iwsp-gpt1/pull/23}{\#23} 合併至倉庫 \texttt{main} 的\emph{預設關閉預覽模組}，不是正式對話的重新部署，也不是宣稱 Phase~1 已對 12/768 轉換權重做品質切片。
+較早對應文件中「OpenWebText 權重非正式」的句子已被該總論取代；本文採後者定義，同時把可解釋性留在正式生成器盒子之外。
+
+圖~\ref{fig:scope} 給出全文遵守的範圍圖。
+正式 \Mn{} 對話、正式 \Mnt{} 生成器、預設關閉的 interp 預覽，以及 \Mnth{}（Evo）是不同盒子。
+把它們混為一談是範疇錯誤。
+本文\emph{不是}另一篇 \Mnt{} 總訓練論文：只把 interp 對這些盒子做簡短定位，然後專注多層可解釋性。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=6pt,minimum width=3.2cm,minimum height=1.7cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=blue!8] (n01) {\textbf{正式 Model N 0.1}\\凍結生成器 +\\前綴頭 + 分詞器\\+ 解碼側拼接對話};
+\node[box,fill=green!12,right=0.5cm of n01] (n02) {\textbf{正式 Model N 0.2}\\採納的 OpenWebText\\生成器 @ 步 108000\\\texttt{finetune} 格式};
+\node[box,fill=orange!18,right=0.5cm of n02] (interp) {\textbf{Interp 預覽（PR \#23）}\\鉤子／快取／透鏡\\干預／審計\\預設關；非對話};
+\node[box,fill=gray!15,below=0.9cm of $(n01)!0.5!(interp)$] (n03) {\textbf{Model N 0.3（Evo）}\\本文範圍外};
+\draw[arr] (n01) -- node[above,font=\scriptsize]{凍結} (n02);
+\draw[arr,dashed] (n02) -- node[above,font=\scriptsize]{同倉庫} (interp);
+\draw[arr,dashed] (n02) -- node[right,font=\scriptsize,pos=0.4]{非本文} (n03);
+\end{tikzpicture}
+\caption{範圍圖。正式 \Mnt{} 是採納的生成器檢查點。Phase~1 可解釋性是倉庫 \texttt{main} 上預設關閉的預覽，不是正式對話，也不是正式生成器權重。}
+\label{fig:scope}
+\end{figure}
+
+本文貢獻如下。
+\begin{enumerate}
+  \item 把以 transformer 為中心的可解釋性工作台，重對應到殘差 VQ 碼、方形尺度網格與由粗到細的 \sys{} 生成器，並以 iWSP（無需反向傳播的程式化寫入／編輯）為主要方法~\citep{mehta2026iwsp}。
+  \item 實作套件 \texttt{ncm\_iwsp\_gpt1/interp/}：具名鉤子、啟動／碼快取、兩種原生透鏡、碼本／方形干預、含還原的程式化編輯審計、載入器／CLI，以及三類視窗任務。
+  \item 經驗證的鉤子目錄計數（$423$／$426$／$109$）、PR~\#23 上十二項全綠 pytest，以及已記錄的隨機初始化煙霧切片與程式化編輯審計——一律以管線結果回報，不作知識或品質結論。
+  \item 清點 $300$ 例 Package~E 評估設計（$21$ 份功能檔）為計畫，並明確標出僅能在轉換檢查點上做品質判定的案例與未決計分缺口，且不予虛構分數。
+  \item 明確列出延後工作：全權重品質切片、前綴頭／規劃器採集、生成器位點消融與路徑修補、SAE 對照、介面與額外任務族系。
+\end{enumerate}
+
+\section{相關工作}
+\label{sec:related}
+
+\paragraph{下一概念與殘差 VQ。}
+\citet{kumbong2026ncm} 提出 \NCM{}：多尺度殘差 VQ 分詞，加上層內平行碼預測。
+殘差離散碼可追溯至 VQ-VAE 與巢狀／多尺度編解碼~\citep{vandenoord2017vqvae,zeghidour2021soundstream,tian2024var,rippel2014nested}。
+\sys{} 依正式 \NCM{} 模式採 GPT-1 寬度，並把第 $0$ 層排除在生成器之外。
+
+\paragraph{可解釋權重空間編程。}
+iWSP 以程式化方式寫入與編輯權重或特徵，再評估與審計，不以反向傳播為主要編輯工具~\citep{mehta2026iwsp}。
+相關工作主張權重空間編程不必綁定 transformer~\citep{ok2026wsp}。
+Phase~1 可解釋性圍繞該迴圈設計：寫入 $\rightarrow$ 評估 $\rightarrow$ 審計 $\rightarrow$ 迭代。
+
+\paragraph{Transformer 機械可解釋性（對照，非主軸）。}
+TransformerLens 為 GPT 風格因果模型暴露殘差流、注意力頭與 MLP~\citep{nanda2022transformerlens,elhage2021mathematical}。
+稀疏自編碼器與 SAE-Lens 在連續啟動上尋找過完備特徵字典~\citep{bricken2023monosemanticity,bloom2024saelens}。
+這些工具是 Phase~1\emph{重對應}的來源計畫，並未安裝到 \sys{} 上。
+殘差 VQ 碼本已是原生離散概念字典；梯度 SAE 僅為可選後續對照，Phase~1 未實作。
+
+\paragraph{語言模型譜系（僅命名）。}
+GPT-1／GPT-2 提供 \sys{} 使用的寬度與 BPE 詞表~\citep{radford2018gpt,radford2019gpt2}。
+本工作不是 2018 OpenAI GPT-1 權重移植。
+不得把 NCM-GPT1（梯度訓練、另一條線）與 NCM-iWSP-GPT1 混為一談。
+
+\section{預備知識}
+\label{sec:prelim}
+
+\subsection{標記、殘差碼與層級配置}
+
+設 $\mathcal{T}$ 為 GPT-2 BPE 詞表（目標上填至 $50304$）。
+長度 $L$ 的視窗 $x^{1:L}$ 編成殘差碼 $r_0,\ldots,r_{K-1}$；在發行配置上長度為
+\begin{equation}
+  \ell_k=(k+1)^2,\qquad k=0,\ldots,22
+  \label{eq:ell}
+\end{equation}
+惟最終寬度夾為 $L{=}512$ 而非 $23^{2}{=}529$，故為 $[1,4,\ldots,484,512]$，且 $\sum_k \ell_k=4307$。
+第 $k$ 層的每一個 $\ell_k$ 格選擇 $\{1,\ldots,4096\}$ 中的索引。
+累積重建由凍結的 $p_\psi$ 解成整窗標記對數。
+圖~\ref{fig:levels} 對照 $23$ 層目標配置與用於管線檢查的六層煙霧替身。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.26cm,y=0.26cm,font=\scriptsize]
+\foreach \k/\ell in {0/1,1/4,2/9,3/16,4/25,5/36,6/49,7/64} {
+  \pgfmathsetmacro{\s}{sqrt(\ell)}
+  \fill[blue!15] ({\k*3.0},0) rectangle ++({\s*0.5},{\s*0.5});
+  \draw[blue!50!black] ({\k*3.0},0) rectangle ++({\s*0.5},{\s*0.5});
+  \node at ({\k*3.0+0.3},-1.0) {$k{=}\k$};
+  \node at ({\k*3.0+0.3},-1.9) {$\ell{=}\ell$};
+}
+\node[anchor=west] at (0,-3.2) {\textbf{目標配置（示意早期層級）：}延續至 $k{=}22$，$\ell{=}512$；碼本 $4096$；$12$ 層／$768$。};
+\foreach \k/\ell in {0/1,1/4,2/9,3/16,4/25,5/32} {
+  \pgfmathsetmacro{\s}{sqrt(\ell)}
+  \fill[orange!25] ({\k*3.0},-5.2) rectangle ++({\s*0.5},{\s*0.5});
+  \draw[orange!60!black] ({\k*3.0},-5.2) rectangle ++({\s*0.5},{\s*0.5});
+  \node at ({\k*3.0+0.3},-6.2) {$k{=}\k$};
+  \node at ({\k*3.0+0.3},-7.1) {$\ell{=}\ell$};
+}
+\node[anchor=west] at (0,-8.4) {\textbf{煙霧替身：}$[1,4,9,16,25,32]$；碼本 $64$；$2$ 層；上下文 $32$。非正式發行配置。};
+\end{tikzpicture}
+\caption{方形殘差層級配置。上：目標（正式架構）。下：隨機初始化管線用的煙霧替身。兩種尺度不得混為一談。}
+\label{fig:levels}
+\end{figure}
+
+\subsection{生成器分解與注意力}
+
+在 \texttt{predict\_level0} 為假時，$r_0$ 不是生成器訓練目標。
+生成器 $p_\theta$ 為 $12$ 層／$768$／$12$ 頭網路，具旋轉位置、層級編碼、查詢--鍵正規化，以及層內\emph{區塊對角}注意力：每個方形層級只注意前綴與自身格子，彼此平行，不注意其他層級。
+跨層級為由粗到細；同層碼平行預測。
+VQ 解碼重建整窗；正式對話可再經 TinyLlama 拼接規劃的 Assistant 片段。
+規劃器鉤子已命名，Phase~1 延後採集。
+
+\subsection{正式路徑與可解釋性儀器路徑}
+
+圖~\ref{fig:paths} 分開正式可讀對話路徑與 interp 儀器路徑。
+正式對話不啟用 interp。
+Interp 經 \texttt{load\_hooked\_ncm} 載入，重用 \texttt{build\_models}／權重準備，不經 TransformerLens。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  node distance=0.32cm and 0.4cm,
+  b/.style={draw,rounded corners=1pt,align=center,inner sep=4pt,fill=blue!6},
+  i/.style={draw,rounded corners=1pt,align=center,inner sep=4pt,fill=orange!12},
+  arr/.style={-{Latex},thick}
+]
+\node[b] (ph) {前綴頭\\$r_0$};
+\node[b,right=of ph] (gen) {生成\\$r_{1:22}$};
+\node[b,right=of gen] (vq) {VQ 解碼\\視窗};
+\node[b,right=of vq] (sp) {解碼側\\拼接};
+\node[b,right=of sp] (sl) {slice\_reply};
+\draw[arr] (ph)--(gen)--(vq)--(sp)--(sl);
+\node[above=0.12cm of $(ph)!0.5!(sl)$,font=\small\bfseries] {正式對話路徑（\texttt{official\_chat.sh}；interp 關閉）};
+\node[i,below=1.15cm of gen] (hooks) {具名鉤子\\token／codebook／\\square／vq／gen};
+\node[i,right=0.35cm of hooks] (cache) {run\_with\_cache};
+\node[i,right=0.35cm of cache] (lens) {方形 + 生成器\\透鏡};
+\node[i,right=0.35cm of lens] (intv) {修補／消融\\轉向／審計};
+\draw[arr] (hooks)--(cache)--(lens)--(intv);
+\node[below=0.15cm of $(hooks)!0.5!(intv)$,font=\small\bfseries] {Interp 儀器路徑（預設關閉預覽；PR \#23）};
+\draw[arr,dashed] (gen.south) -- (hooks.north);
+\draw[arr,dashed] (vq.south) -- (lens.north);
+\end{tikzpicture}
+\caption{正式對話路徑與 Phase~1 可解釋性儀器路徑。兩路徑共享 NCM 骨幹；正式對話不啟用 interp。}
+\label{fig:paths}
+\end{figure}
+
+\section{方法}
+\label{sec:method}
+
+\subsection{概念堆疊與鉤子前綴}
+
+圖~\ref{fig:stack} 總結 \texttt{ncm\_iwsp\_gpt1/interp/hooks.py} 中可檢查的概念層級與鉤子前綴。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  layer/.style={draw,rounded corners=2pt,align=left,inner sep=5pt,minimum width=11.2cm},
+  arr/.style={-{Latex}}
+]
+\node[layer,fill=blue!8] (t) {\texttt{token.*} --- GPT-2 編號、\texttt{wte}/\texttt{wpe}、編碼器輸出、量化前、解碼器隱層、標記對數};
+\node[layer,fill=green!10,below=0.25cm of t] (c) {\texttt{codebook.*} --- 離散殘差 VQ 原子（\texttt{vq.embeddings[k]}；目標 4096／煙霧 64）};
+\node[layer,fill=yellow!15,below=0.25cm of c] (s) {\texttt{square.level.\{k\}.*} --- 寬度、索引、上採樣、運行中、pooled\_next};
+\node[layer,fill=orange!12,below=0.25cm of s] (v) {\texttt{vq.residual/quantized/cumulative.\{k\}} --- 殘差 VQ 深度};
+\node[layer,fill=purple!10,below=0.25cm of v] (g) {\texttt{gen.*} --- 前綴、潛變數、區塊 Q/K/V/MLP/殘差、各層碼對數};
+\node[layer,fill=gray!18,dashed,below=0.25cm of g] (d) {延後（已命名，未採集）：\texttt{prefix\_head.level0\_logits}、\texttt{planner.*}};
+\draw[arr] (t)--(c)--(s)--(v)--(g)--(d);
+\end{tikzpicture}
+\caption{多層概念堆疊與鉤子前綴。Phase~1 採集標記至生成器位點；前綴頭與規劃器僅命名。}
+\label{fig:stack}
+\end{figure}
+
+鉤子名稱由 \texttt{hook\_points\_from\_spec(levels, n\_layer)} 產生，無需實例化模組。
+目標（$L{=}512$、$23$ 層、$12$ 層生成器）：$423$ 個名稱（標記 $12$、碼本 $70$、方形 $114$、vq $69$、gen $158$）。
+含 \texttt{--deferred}：$426$。
+煙霧（$L{=}32$、六層、$2$ 層）：$109$。
+目錄不需 12/768 權重。
+
+\subsection{載入器、快取與 CLI}
+
+\texttt{loader.py} 以 \texttt{load\_hooked\_ncm} 載入，預設讀 \texttt{configs/interp\_smoke.yaml}，或指向 \texttt{configs/target.yaml} 與\emph{新目錄}中轉換後 iWSP 檢查點的使用者副本。
+\texttt{cache.py} 實作對選定位點的 \texttt{run\_with\_cache}；Q/K/V 與注意力模式為可選。
+\texttt{cli.py} 經 \texttt{python -m ncm\_iwsp\_gpt1.interp} 提供 \texttt{hooks}、\texttt{slice} 等入口。
+本套件從不改寫 \texttt{MODEL\_NAME} 或正式對話腳本。
+
+\subsection{兩種原生透鏡}
+
+圖~\ref{fig:lenses} 對照兩種透鏡與（未使用的）transformer 殘差反嵌入。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  b/.style={draw,rounded corners=2pt,align=center,inner sep=5pt,minimum width=3.4cm},
+  arr/.style={-{Latex},thick}
+]
+\node[b,fill=gray!15,dashed] (bad) {Transformer\\殘差反嵌入\\（非此處對象）};
+\node[b,fill=blue!10,below left=0.9cm and -0.2cm of bad] (sq) {\textbf{方形解碼透鏡}\\\texttt{idx\_to\_z\_q\_upto(n)}\\$\rightarrow$ VQ 解碼器\\標記對數};
+\node[b,fill=green!12,below right=0.9cm and -0.2cm of bad] (gn) {\textbf{生成器概念透鏡}\\區塊殘差／最終 LN\\$\rightarrow$ 各層\\碼本頭};
+\draw[arr,dashed] (bad)--(sq);
+\draw[arr,dashed] (bad)--(gn);
+\node[below=0.15cm of $(sq)!0.5!(gn)$,align=center] {殘差 VQ + 由粗到細生成器的原生讀出};
+\end{tikzpicture}
+\caption{方形解碼透鏡與生成器概念透鏡。二者都不是因果 LM 殘差流 logit lens。}
+\label{fig:lenses}
+\end{figure}
+
+\subsection{干預與程式化編輯審計}
+
+\texttt{interventions.py} 中的干預作用於離散碼與重建潛變數：
+\begin{itemize}
+  \item \textbf{修補：}以乾淨視窗的選定方形層碼切片取代損壞視窗對應碼，再量標記或碼對數。
+  \item \textbf{零／均值消融：}在上採樣與 \texttt{quant\_resi}（$\Phi$）之前覆寫該層碼本貢獻。
+  \item \textbf{轉向：}對運行中／部分潛變數做啟動轉向，或對單一碼本列做程式化寫入（\texttt{steer\_codebook\_entry}）並保留還原紀錄。
+\end{itemize}
+重要 caveat（明說，不隱瞞）：零消融仍會跑上採樣與 \texttt{quant\_resi}，故潛變數未必恰為零；常數全一轉向可能被解碼器 LayerNorm 抹掉，故煙霧審計改用 \texttt{linspace(-1,1)}，而非均勻向量；應轉向視窗中實際用到的條目。
+圖~\ref{fig:interventions} 總結干預類型；圖~\ref{fig:iwsp} 顯示審計迴圈。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  b/.style={draw,rounded corners=2pt,align=center,inner sep=5pt,minimum width=2.6cm,minimum height=1.35cm},
+  arr/.style={-{Latex}}
+]
+\node[b,fill=blue!10] (p) {\textbf{修補}\\乾淨 $\rightarrow$ 損壞\\碼切片};
+\node[b,fill=orange!12,right=0.4cm of p] (a) {\textbf{消融}\\零／均值\\（含 $\Phi$ caveat）};
+\node[b,fill=green!12,right=0.4cm of a] (s) {\textbf{轉向}\\潛變數或\\碼本寫入};
+\node[b,fill=yellow!15,right=0.4cm of s] (r) {\textbf{還原}\\審計之後};
+\draw[arr] (p)--(a)--(s)--(r);
+\end{tikzpicture}
+\caption{碼本／方形層級的干預類型。零消融仍套用上採樣與 \texttt{quant\_resi}；均勻轉向可能被解碼器 LayerNorm 除去。}
+\label{fig:interventions}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  m/.style={draw,rounded corners=2pt,align=center,inner sep=6pt,minimum width=2.3cm},
+  arr/.style={-{Latex},thick}
+]
+\node[m,fill=blue!10] (w) {寫入\\程式化\\編輯};
+\node[m,fill=green!12,right=0.55cm of w] (e) {評估\\指標};
+\node[m,fill=yellow!15,right=0.55cm of e] (a) {審計\\報告};
+\node[m,fill=orange!12,right=0.55cm of a] (i) {迭代\\或停止};
+\draw[arr] (w)--(e)--(a)--(i);
+\draw[arr,dashed] (i.south) -- ++(0,-0.55) -| node[pos=0.25,below,font=\scriptsize]{無反向傳播} (w.south);
+\node[below=1.1cm of $(w)!0.5!(i)$,align=center,font=\small] {iWSP 迴圈：程式化編輯，不是梯度步驟};
+\end{tikzpicture}
+\caption{程式化編輯審計迴圈。煙霧審計以 \texttt{restore=True} 在結束後還原權重。}
+\label{fig:iwsp}
+\end{figure}
+
+\subsection{視窗任務}
+
+Phase~1 任務是視窗任務，不是因果下一標記提示（\texttt{tasks.py}）：
+事實回憶（\texttt{factual\_capitals\_france}）、局部重複標記，以及複製／交替類比。
+每個案例物化乾淨／損壞的打包視窗，並在視窗內定位目標／對照跨距。
+
+\section{實驗}
+\label{sec:experiments}
+
+\subsection{鉤子目錄計數}
+
+表~\ref{tab:hooks} 報告經驗證的目錄大小。
+計數來自純命名函式；未載入目標權重。
+
+\begin{table}[t]
+\centering
+\caption{鉤子目錄大小。目標使用 $23$ 層與 $12$ 層生成器；煙霧使用六層與兩層。}
+\label{tab:hooks}
+\smallskip
+\begin{tabular}{lrrr}
+\toprule
+設定 & 名稱數 & 含延後 & 備註 \\
+\midrule
+目標 $512$／$12$ & $423$ & $426$ & 無需權重 \\
+煙霧 $32$／$2$ & $109$ & --- & 替身配置 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  bar/.style={draw,fill=blue!25},
+]
+\node at (0,2.2) {\textbf{目標鉤子分組（423 個名稱）}};
+\draw[bar] (0,0) rectangle (1.2,1.6); \node at (0.6,-0.35) {token}; \node at (0.6,1.8) {12};
+\draw[bar] (1.5,0) rectangle (2.7+1.5,1.6*70/158); \node at (2.85,-0.35) {codebook}; \node at (2.85,1.0) {70};
+\draw[bar] (4.5,0) rectangle (4.5+2.4,1.6*114/158); \node at (5.7,-0.35) {square}; \node at (5.7,1.35) {114};
+\draw[bar] (7.2,0) rectangle (7.2+1.8,1.6*69/158); \node at (8.1,-0.35) {vq}; \node at (8.1,0.95) {69};
+\draw[bar] (9.3,0) rectangle (9.3+2.6,1.6); \node at (10.6,-0.35) {gen}; \node at (10.6,1.8) {158};
+\end{tikzpicture}
+\caption{目標 $423$ 個鉤子名稱依前綴組的分解。}
+\label{fig:hookbreak}
+\end{figure}
+
+\subsection{PR \#23 上的 Pytest 與 CI}
+
+\texttt{tests/test\_interp\_hooks.py}、\texttt{test\_interp\_cache.py}、\texttt{test\_interp\_interventions.py} 中的十二項測試涵蓋配置唯一性、快取形狀、透鏡、patch-all 還原、消融、轉向與審計報告。
+本地與 head \texttt{4cea5ff} 上兩次 GitHub Actions pytest 檢查皆為綠色（約於 $2026$-$12$-$03$~$12$:$39$:$52$ 與 $12$:$39$:$59$ Asia/Hong\_Kong 完成；UTC 原值 $04$:$39$:$52$Z／$04$:$39$:$59$Z）。
+\texttt{main} 上的 squash 合併提交：\texttt{bbe2a6ce693c69176e6d9c78169790640f09fe31}。
+squash 前分支頭：\texttt{4cea5ffd07a93450f5b2aaccdaf18b703b31a162}；父提交 \texttt{2b4260e79d2b745809ec5fc72306fe970c3cbe4a}。
+差異：$18$ 檔，${+}2081$/$-0$。
+除上述 CI 完成時間外，本文不虛構覆蓋率或執行時長。
+
+\subsection{隨機初始化煙霧切片（僅管線）}
+
+圖~\ref{fig:smoke} 示意煙霧協定。
+設定：\texttt{configs/interp\_smoke.yaml} $\rightarrow$ \texttt{configs/gpt1\_data.yaml}；隨機初始化；種子 $0$；裝置 \texttt{cpu}；$n\_layer{=}2$；上下文 $32$；碼本 $64$；層級 $[1,4,9,16,25,32]$。
+這是較小的 N-0.2 結構替身，不是正式 $23$ 層／$12$ 層發行，也不是轉換後的 iWSP 檢查點。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  m/.style={draw,rounded corners=2pt,align=center,inner sep=5pt},
+  arr/.style={-{Latex}}
+]
+\node[m,fill=orange!15] (cfg) {interp\_smoke.yaml\\隨機初始化，種子 0};
+\node[m,fill=blue!10,right=0.45cm of cfg] (tasks) {3 個視窗任務\\乾淨／損壞};
+\node[m,fill=green!12,right=0.45cm of tasks] (patch) {patch-all\\最大 $|\mathrm{logit\ err}|{=}0$};
+\node[m,fill=yellow!15,right=0.45cm of patch] (aud) {碼本轉向\\審計 + 還原};
+\draw[arr] (cfg)--(tasks)--(patch)--(aud);
+\node[below=0.35cm of $(cfg)!0.5!(aud)$,align=center] {僅管線成功。隨機初始化透鏡的 top-token 不是知識結果。};
+\end{tikzpicture}
+\caption{煙霧協定示意。以下所有量測數字皆為隨機初始化探針，不是已訓練模型的可解釋性發現。}
+\label{fig:smoke}
+\end{figure}
+
+\paragraph{Patch-all 管線。}
+三個任務上，相對乾淨解碼對數的 patch-all 絕對誤差最大值皆為 $0.0$：以乾淨碼全面取代損壞碼後，精確還原乾淨對數。
+
+\paragraph{任務 logit\_diff（隨機初始化探針，非知識）。}
+\begin{itemize}
+  \item \texttt{factual\_capitals\_france}：乾淨 $-1.349226$，損壞 $-1.570909$。
+  \item \texttt{local\_repeated\_token}：乾淨 $1.285722$，損壞 $-0.077933$。
+  \item \texttt{copy\_alternation}：乾淨 $-0.095163$，損壞 $0.293620$。
+\end{itemize}
+此隨機初始化執行上的方形解碼透鏡 top token 沒有知識意義；不得評為概念解碼成功或失敗。
+
+\paragraph{程式化編輯審計。}
+時間戳 $2026$-$12$-$03$~$12$:$33$:$20$ Asia/Hong\_Kong。
+理由：對探針視窗實際用到的第 $0$ 層碼本條目，加上 $0.5$ 倍 \texttt{linspace(-1,1)} 方向，再量重建標記交叉熵與首都標記 logit 差。
+位點：\texttt{vq.embeddings.0.weight[28]}。
+記錄的 \texttt{git\_commit}：\texttt{2b4260e79d2b745809ec5fc72306fe970c3cbe4a}（PR 父提交／工作樹；不是 squash 合併 \texttt{bbe2a6c}）。
+指標：token\_ce $10.475393\!\rightarrow\!10.550746$（$\Delta{+}0.075353$）；logit\_diff $-1.349226\!\rightarrow\!-1.658872$（$\Delta{-}0.309646$）。
+程式路徑使用 \texttt{restore=True}／\texttt{restore\_codebook\_entry}；審計後權重已還原。
+這些差值不作已訓練模型可解釋性發現來陳述。
+
+\section{評估設計：$300$ 例 Package E 計畫}
+\label{sec:evalplan}
+
+$300$ 例可解釋性包以 $21$ 份功能檔存放於 Tester 交接目錄，由 \texttt{INDEX.md} 索引，命名為 \texttt{test-case-\{kebab-feature-name\}.md}，識別碼唯一。
+圖~\ref{fig:taxonomy} 以\emph{計畫}而非成績單呈現分類。
+既有 interp pytest 只覆蓋部分鉤子／快取／干預案例。
+預覽相關案例（thinking／tools／skills／memory／RSI）指向既有測試套件，而非宣稱新的正式對話評測。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  b/.style={draw,rounded corners=1pt,align=center,inner sep=3pt,fill=blue!8},
+  p/.style={draw,rounded corners=1pt,align=center,inner sep=3pt,fill=orange!10}
+]
+\node[b] (h) {TC-HOOK\\20};
+\node[b,right=0.2cm of h] (t) {TC-TOKEN\\16};
+\node[b,right=0.2cm of t] (c) {TC-CODEBOOK\\28};
+\node[b,right=0.2cm of c] (s) {TC-SQUARE\\22};
+\node[b,right=0.2cm of s] (v) {TC-VQ\\16};
+\node[b,below=0.35cm of h] (sq) {TC-SQLENS\\14};
+\node[b,right=0.2cm of sq] (gl) {TC-GENLENS\\14};
+\node[b,right=0.2cm of gl] (ca) {TC-CACHE\\18};
+\node[b,right=0.2cm of ca] (au) {TC-AUDIT\\16};
+\node[b,right=0.2cm of au] (tk) {TC-TASK\\14};
+\node[b,below=0.35cm of sq] (ld) {TC-LOAD\\14};
+\node[b,right=0.2cm of ld] (at) {TC-ATTN\\12};
+\node[b,right=0.2cm of at] (cf) {TC-C2F\\12};
+\node[b,right=0.2cm of cf] (l0) {TC-L0\\10};
+\node[b,right=0.2cm of l0] (of) {TC-OFFICIAL\\12};
+\node[p,below=0.35cm of ld] (th) {預覽\\THINK/TOOL/...};
+\node[p,right=0.25cm of th] (cn) {TC-CONSTR\\8};
+\node[right=0.3cm of cn,align=left] {合計 $300$ 例\\僅計畫；未評分};
+\end{tikzpicture}
+\caption{Package~E 測試案例分類（$21$ 檔、$300$ 例）。本圖是評估設計清點，不是已完成成績單。}
+\label{fig:taxonomy}
+\end{figure}
+
+\paragraph{需要轉換檢查點的品質閘門。}
+管線仍可在煙霧隨機初始化上檢查，但品質／真權重閘門需要\emph{新目錄}中的轉換格式檢查點：\texttt{TC-VQ-008}、\texttt{TC-SQLENS-010}、\texttt{TC-GENLENS-014}、\texttt{TC-TASK-010}、\texttt{TC-C2F-012}、\texttt{TC-LOAD-010}、\texttt{TC-LOAD-014}、\texttt{TC-CONSTR-008}。
+
+\paragraph{煙霧隨機初始化上不得評為知識失敗。}
+\texttt{TC-SQLENS-009}、\texttt{TC-TASK-009}、\texttt{TC-AUDIT-015}。
+
+\paragraph{未決計分缺口。}
+\texttt{TC-TASK-011} 與 \texttt{TC-TASK-012}（\texttt{find\_span} 首次匹配對末輪計分）在案例檔中仍未解決；本文不虛構決議。
+
+\section{實作清點}
+\label{sec:impl}
+
+Phase~1 位於套件 \texttt{ncm\_iwsp\_gpt1/interp/}，模組包括 \texttt{hooks.py}、\texttt{loader.py}、\texttt{cache.py}、\texttt{code\_lens.py}、\texttt{interventions.py}、\texttt{tasks.py}、\texttt{audit\_report.py}、\texttt{metrics.py}、\texttt{windows.py}、\texttt{cli.py}，以及 \texttt{\_\_init\_\_.py} 與 \texttt{\_\_main\_\_.py}。
+配套產物包括 \texttt{configs/interp\_smoke.yaml}、測試 \texttt{tests/test\_interp\_hooks.py}、\texttt{test\_interp\_cache.py}、\texttt{test\_interp\_interventions.py}，以及對應文件 \texttt{docs/n02\_multilevel\_interpretability.md}。
+倉庫 \texttt{README.md} 有一小段繁體中文指引。
+產生合併的實作工作樹與正式對話腳本及凍結的 \Mn{} 產物隔離；合併本身即上文所引 \texttt{main} 上的 squash 提交。
+
+\subsection{重對應了什麼，什麼沒有}
+
+所附工作台計畫要求：具名鉤子載入、提示／任務集、啟動快取、logit lens、注意力／MLP 分析、啟動修補、路徑修補、SAE／特徵轉向、電路、報告與介面。
+Phase~1 把這些需求對到殘差碼的方式如下（完整表見對應文件）：
+\begin{itemize}
+  \item 載入與具名鉤子：已實作，不用 TransformerLens。
+  \item 任務：三類視窗族系；更廣 NLP 套件延後。
+  \item 快取：標記、碼本、方形、VQ 深度與生成器位點已實作。
+  \item 透鏡：方形解碼與生成器概念透鏡，不是殘差反嵌入。
+  \item 注意力／MLP：僅可選快取位點；頭熵與神經元瀏覽器延後。
+  \item 修補：碼本／方形層級已實作；殘差流／頭／MLP 位點修補延後。
+  \item 路徑修補與電路：延後。
+  \item 轉向：碼本／運行潛變數程式化轉向為主；SAE 對照延後。
+  \item 報告：Markdown／JSON 切片與審計寫入已實作；HTML／PDF 介面延後。
+\end{itemize}
+
+\subsection{Phase~1 拒絕違反的約束}
+
+\texttt{predict\_level0} 維持為假。
+正式對話預設不新增 interp 旗標。
+存在預覽模組時，\texttt{MODEL\_NAME} 不會被改寫成「Model N 0.2」。
+Infini-attention 與未完成的剩餘文件訓練不會折入 interp 預設目標。
+正式 \Mn{} splice 目錄不是品質評分的預設檢查點。
+日後若使用轉換檢查點，必須放在新目錄，而不是覆寫凍結的發行物件。
+
+\section{討論與限制}
+
+\label{sec:discussion}
+
+Phase~1 顯示：可以在殘差碼上建立 iWSP 原生的可解釋性表面，而不必假裝模型是因果殘差流 transformer。
+量測到的成功屬於管線：唯一鉤子名、快取／透鏡形狀、隨機初始化上的精確 patch-all 還原，以及可還原、具記錄指標差值的程式化碼本編輯。
+它們不是隨機初始化透鏡能解出概念的證據，也不是對正式 \Mnt{} 生成器權重的品質審計。
+
+限制是刻意的。
+此處引用的報告從未載入完整 12/768 轉換 iWSP 權重做品質切片。
+正式 \Mn{}／splice 產物不是預設 interp 目標。
+前綴頭與規劃器採集、生成器位點（頭／MLP）消融與修補、路徑修補與電路圖、可選 SAE 對照、介面，以及更廣的任務族系（IOI、情感等）均屬延後。
+本討論省略本地工作站硬體，與 \Mnt{} 總論慣例一致。
+未跑的 Package~E 案例不予虛構分數。
+
+\subsection{與 Package E 及 Tester 的關係}
+
+Package~E 是更廣 SIT 清點（套件 A--G）中的可解釋性交接。
+為 Tester 準備的 $300$ 例是 Phase~1 管線所要支撐的評估\emph{設計}；它們不被折入套件 A--D 或 F--G 成績單，本文也不宣稱已執行。
+該包中的預覽路徑案例刻意指向既有的 thinking／tools／skills／memory／RSI 套件，以免 interp 工作再發明第二套正式對話評測面。
+
+\section{結論}
+
+\label{sec:conclusion}
+
+我們把 \Mnt{} 的 Phase~1 多層概念可解釋性記為 \sys{} 上預設關閉的預覽：具名鉤子、兩種原生碼透鏡、碼本／方形干預，以及無需反向傳播的程式化編輯審計迴圈。
+經驗證的目錄計數、PR~\#23 上全綠的 pytest／CI，以及隨機初始化煙霧切片加審計，一律以管線回報。
+$300$ 例 Package~E 包是評估設計，不是已評分戰役。
+正式 \Mnt{} 仍是採納的步數 $108{,}000$ 生成器；interp 不是正式對話。
+延後的品質工作維持延後。
+
+\section*{可用性}
+\label{sec:availability}
+
+\sys{} 原始碼見 \url{https://github.com/nicholashui/ncm-iwsp-gpt1}。
+Phase~1 可解釋性以 PR~\href{https://github.com/nicholashui/ncm-iwsp-gpt1/pull/23}{\#23} 落地（squash \texttt{bbe2a6c}）。
+對應文件：\texttt{docs/n02\_multilevel\_interpretability.md}。
+套件：\texttt{ncm\_iwsp\_gpt1/interp/}。
+煙霧設定：\texttt{configs/interp\_smoke.yaml}。
+上游 \NCM{}：\url{https://github.com/HazyResearch/ncm}~\citep{kumbong2026ncm}。
+本手稿不上傳權重、不改正式對話目標，也不覆寫 \Mn{}／總論論文目錄。
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+\section{鉤子前綴}
+\label{app:hooks}
+
+\begin{itemize}
+  \item \texttt{token.*} --- 編號、嵌入、編碼／解碼位點、標記對數。
+  \item \texttt{codebook.*} --- 各層索引、嵌入、表。
+  \item \texttt{square.level.\{k\}.*} --- 寬度、索引、上採樣、運行中、pooled\_next。
+  \item \texttt{vq.residual/quantized/cumulative.\{k\}}。
+  \item \texttt{gen.*} --- 前綴、潛變數、區塊、\texttt{gen.level.\{k\}.code\_logits}（$k{\ge}1$）。
+  \item 延後：\texttt{prefix\_head.level0\_logits}、\texttt{planner.hidden}、\texttt{planner.logits}。
+\end{itemize}
+
+\section{層級配置}
+\label{app:levels}
+
+\begin{table}[h]
+\centering
+\caption{目標配置上的殘差層長度。第 $0$ 層不是生成器目標。最終寬度為 $512$，不是 $529$。}
+\label{tab:levels}
+\smallskip
+\begin{tabular}{rrrrrrrr}
+\toprule
+$k$ & $\ell_k$ & $k$ & $\ell_k$ & $k$ & $\ell_k$ & $k$ & $\ell_k$ \\
+\midrule
+0 & 1 & 6 & 49 & 12 & 169 & 18 & 361 \\
+1 & 4 & 7 & 64 & 13 & 196 & 19 & 400 \\
+2 & 9 & 8 & 81 & 14 & 225 & 20 & 441 \\
+3 & 16 & 9 & 100 & 15 & 256 & 21 & 484 \\
+4 & 25 & 10 & 121 & 16 & 289 & 22 & 512 \\
+5 & 36 & 11 & 144 & 17 & 324 &  &  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+煙霧替身長度：$1,4,9,16,25,32$（六層；上下文 $32$；碼本 $64$；$2$ 層生成器）。
+
+\section{煙霧協定細節}
+\label{app:smoke}
+
+\begin{itemize}
+  \item 設定鏈：\texttt{configs/interp\_smoke.yaml} $\rightarrow$ \texttt{configs/gpt1\_data.yaml}；\texttt{checkpoint: null}；種子 $0$；裝置 \texttt{cpu}。
+  \item 任務：\texttt{factual\_capitals\_france}、\texttt{local\_repeated\_token}、\texttt{copy\_alternation}。
+  \item 相對乾淨的 patch-all 對數絕對誤差最大值：三任務皆 $0.0$。
+  \item 審計位點 \texttt{vq.embeddings.0.weight[28]}；方向 \texttt{linspace(-1,1)}；尺度 $0.5$；審計後還原。
+  \item 發表表格中不報告審計再現性區塊裡的平台字串或絕對設定路徑。
+\end{itemize}
+
+\section{測試案例識別碼命名空間}
+\label{app:ids}
+
+\begin{tabular}{llr}
+\toprule
+檔案 & 前綴 & 數量 \\
+\midrule
+\texttt{test-case-hook-catalog.md} & \texttt{TC-HOOK-*} & 20 \\
+\texttt{test-case-token-bpe-hooks.md} & \texttt{TC-TOKEN-*} & 16 \\
+\texttt{test-case-codebook-interventions.md} & \texttt{TC-CODEBOOK-*} & 28 \\
+\texttt{test-case-square-scale-hierarchy.md} & \texttt{TC-SQUARE-*} & 22 \\
+\texttt{test-case-residual-vq-depth.md} & \texttt{TC-VQ-*} & 16 \\
+\texttt{test-case-square-decode-lens.md} & \texttt{TC-SQLENS-*} & 14 \\
+\texttt{test-case-generator-concept-lens.md} & \texttt{TC-GENLENS-*} & 14 \\
+\texttt{test-case-activation-cache.md} & \texttt{TC-CACHE-*} & 18 \\
+\texttt{test-case-programmed-edit-audit.md} & \texttt{TC-AUDIT-*} & 16 \\
+\texttt{test-case-task-windows.md} & \texttt{TC-TASK-*} & 14 \\
+\texttt{test-case-interp-loader-and-cli.md} & \texttt{TC-LOAD-*} & 14 \\
+\texttt{test-case-block-diagonal-attention.md} & \texttt{TC-ATTN-*} & 12 \\
+\texttt{test-case-coarse-to-fine-generation.md} & \texttt{TC-C2F-*} & 12 \\
+\texttt{test-case-predict-level0.md} & \texttt{TC-L0-*} & 10 \\
+\texttt{test-case-thinking-preview.md} & \texttt{TC-THINK-*} & 14 \\
+\texttt{test-case-tool-use.md} & \texttt{TC-TOOL-*} & 14 \\
+\texttt{test-case-skills-preview.md} & \texttt{TC-SKILL-*} & 10 \\
+\texttt{test-case-memory-preview.md} & \texttt{TC-MEM-*} & 8 \\
+\texttt{test-case-rsi-preview.md} & \texttt{TC-RSI-*} & 8 \\
+\texttt{test-case-official-vs-preview-paths.md} & \texttt{TC-OFFICIAL-*} & 12 \\
+\texttt{test-case-interp-constraints.md} & \texttt{TC-CONSTR-*} & 8 \\
+\midrule
+合計 &  & 300 \\
+\bottomrule
+\end{tabular}
+
+\section{已合併的 PR \#23}
+\label{app:pr}
+
+\begin{itemize}
+  \item 標題：「Add Phase 1 multi-level concept interpretability for Model N 0.2」。
+  \item 網址：\url{https://github.com/nicholashui/ncm-iwsp-gpt1/pull/23}。
+  \item Head SHA：\texttt{4cea5ffd07a93450f5b2aaccdaf18b703b31a162}（\texttt{cursor/n02-multilevel-interp}）。
+  \item 父提交：\texttt{2b4260e79d2b745809ec5fc72306fe970c3cbe4a}。
+  \item \texttt{main} 上的 squash 合併：\texttt{bbe2a6ce693c69176e6d9c78169790640f09fe31}。
+  \item 差異：$18$ 檔，${+}2081$/$-0$。
+  \item CI：\texttt{4cea5ff} 上兩次 GitHub Actions pytest 檢查成功（完成時間見正文）。
+\end{itemize}
+
+\section{延後工作}
+\label{app:deferred}
+
+\begin{itemize}
+  \item 全權重預設／轉換檢查點品質執行。
+  \item 前綴頭與規劃器鉤子採集。
+  \item 生成器位點（頭／MLP）消融與修補；路徑修補；電路圖。
+  \item 可選 SAE 對照（明確標為對照）。
+  \item 介面；額外任務族系（IOI、情感、拒答、翻譯、算術）。
+  \item 在評那些案例前，先解決 \texttt{TC-TASK-011}/\texttt{TC-TASK-012} 計分規則。
+\end{itemize}
+
+\end{document}
