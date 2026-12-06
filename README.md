@@ -308,6 +308,9 @@ Hidden split 的交叉熵只寫進 `hidden_metrics.jsonl`。`results.csv` 沒有
 
 這是把「transformer 內部可解釋性工作台」對應到 NCM-iWSP-GPT1 / Model N 0.2 的第一刀，不是把 TransformerLens 或梯度訓練的 SAE 直接套上來。Concept 可以在 token / BPE、codebook、方形層級（1, 4, …, L）、殘差 VQ 深度，以及 generator 的概念格子上檢查與干預。細節與工作台對照表見 [`docs/n02_multilevel_interpretability.md`](docs/n02_multilevel_interpretability.md)。
 
+- 英文與繁體中文論文：[`papers/n02-multilevel-interp/`](papers/n02-multilevel-interp/)、[`papers/n02-multilevel-interp-zh/`](papers/n02-multilevel-interp-zh/)
+- Package E 評估計畫（300 個規劃案例，不是已計分結果）：[`docs/interp-test-cases/`](docs/interp-test-cases/)
+
 在已安裝 CPU PyTorch 的環境：
 
 ```bash

@@ -1,0 +1,659 @@
+\documentclass[11pt]{article}
+
+% arXiv-like single-column preprint.
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds,shapes.geometric,shapes.multipart}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{microtype}
+\usepackage{natbib}
+\usepackage{xcolor}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{placeins}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\hypersetup{
+  pdftitle={Multi-level Concept Interpretability for Model N 0.2: Named Hooks, Code Lenses, and Programmed-Edit Audit on Residual Vector-Quantized Codes, without Backpropagation},
+  pdfauthor={Nicholas Hui}
+}
+
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.25em,topsep=0.3em}
+\setlist[enumerate]{leftmargin=1.4em,itemsep=0.25em,topsep=0.3em}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{1.2em}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+
+\newcommand{\NCM}{NCM}
+\newcommand{\sys}{NCM-iWSP-GPT1}
+\newcommand{\Mn}{Model~N~0.1}
+\newcommand{\Mnt}{Model~N~0.2}
+\newcommand{\Mnth}{Model~N~0.3}
+
+\title{\textbf{Multi-level Concept Interpretability for Model N 0.2}:\\
+Named Hooks, Code Lenses, and Programmed-Edit Audit\\
+on Residual Vector-Quantized Codes, without Backpropagation}
+\author{Nicholas Hui}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We give a complete account of Phase~1 multi-level concept interpretability for \Mnt{} on \sys{}: an iWSP-compatible workbench that remaps a transformer-centric interpretability plan onto residual vector-quantized (VQ) codes, square-scale grids, and a coarse-to-fine next-concept generator.
+The package does \emph{not} drop TransformerLens or SAE-Lens onto the model~\citep{nanda2022transformerlens,bloom2024saelens}; gradient sparse autoencoders~\citep{bricken2023monosemanticity} are named only as optional later contrast.
+Named hook prefixes cover tokens, codebook entries, square levels, residual VQ depth, and generator sites; prefix-head and planner hooks are named but not collected in Phase~1.
+Verified catalog counts, obtained from \texttt{hook\_points\_from\_spec} / \texttt{python -m ncm\_iwsp\_gpt1.interp hooks} without loading 12/768 weights, are $423$ names on the target schedule ($512$ context, $12$ layers) and $426$ with deferred names; the smoke schedule yields $109$ names.
+Two native lenses replace a residual-stream unembed: a square decode lens (\texttt{idx\_to\_z\_q\_upto}$(n)$ through the VQ decoder) and a generator concept lens (block residuals and final layer-norm through per-level codebook heads).
+Interventions patch, zero/mean-ablate, and programmatically steer at codebook and square levels; after a programmed (non-gradient) weight edit the workbench evaluates, audits, restores, and can iterate---the primary iWSP loop~\citep{mehta2026iwsp,ok2026wsp}.
+Measured results reported here are plumbing only: twelve interp pytest tests green on pull request~\#23 (squash merge \texttt{bbe2a6c} on repository \texttt{main}); a random-init smoke slice under \texttt{configs/interp\_smoke.yaml} with patch-all max absolute logit error $0.0$ on three window tasks; and one programmed codebook steer audit at $2026$-$12$-$03$~$12$:$33$:$20$ Asia/Hong\_Kong on site \texttt{vq.embeddings.0.weight[28]}, with token CE $10.475393\!\rightarrow\!10.550746$ ($\Delta{+}0.075353$) and logit\_diff $-1.349226\!\rightarrow\!-1.658872$ ($\Delta{-}0.309646$), weights restored after audit.
+Official \Mnt{}, as defined by the $2026$-$12$-$05$ overview, is the adopted OpenWebText next-concept generator checkpoint at step~$108{,}000$; multi-level interpretability is a default-off preview module on \texttt{main} (PR~\#23), not official chat and not official generator weights.
+A $300$-case Package~E evaluation design is inventoried as a plan handed to the Tester, not as a scored campaign.
+Full-weight converted-checkpoint quality slices, path patching, circuits, SAE contrast, UI, and additional task families remain deferred and unscored.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Next-Concept Modeling (\NCM{}) encodes a fixed-length token window into a hierarchy of discrete residual codes and predicts those codes coarse-to-fine, with every code at one square level produced in parallel given earlier cumulative reconstruction~\citep{kumbong2026ncm}.
+After the hierarchy is filled, a frozen vector-quantized decoder maps the cumulative reconstruction back to tokens~\citep{vandenoord2017vqvae}.
+That factorization is not next-token prediction in a causal language model~\citep{radford2018gpt,radford2019gpt2}, and a transformer residual-stream workbench does not transfer 1:1 onto it~\citep{elhage2021mathematical,nanda2022transformerlens}.
+
+\sys{} instantiates \NCM{} at GPT-1 width: $12$ transformer layers, hidden size $768$, $12$ attention heads, context $L{=}512$, a $23$-level square residual VQ schedule $[1,4,9,\ldots,484,512]$ ($4307$ cells; $23^{2}{=}529$ unused), codebook size $4096$, and GPT-2 BPE padded to $50304$~\citep{radford2019gpt2}.
+\texttt{predict\_level0} is false: level~$0$ is not a generator target.
+Official readable chat for frozen \Mn{} is prefix-head $\rightarrow$ frozen generator residual codes $\rightarrow$ VQ decode $\rightarrow$ decode-side TinyLlama~1.1B Chat splice~\citep{zhang2024tinyllama,mehta2026iwsp}.
+\texttt{MODEL\_NAME} remains the literal string \texttt{Model N 0.1} even when Model~N~0.2 preview flags exist; \texttt{official\_chat.sh} does not enable interp.
+
+Official \Mnt{}, as adopted on $2026$-$12$-$05$, is the OpenWebText next-concept generator checkpoint at step~$108{,}000$ in format \texttt{ncm-iwsp-gpt1-finetune}, with \Mn{} artifacts held frozen and the remaining-documents epoch unfinished.
+Multi-level concept interpretability is a \emph{default-off preview module} merged to repository \texttt{main} as squash PR~\href{https://github.com/nicholashui/ncm-iwsp-gpt1/pull/23}{\#23}, not a redeploy of official chat and not a claim that 12/768 converted weights were quality-sliced in Phase~1.
+Earlier mapping prose that treated OpenWebText weights as non-official is superseded by that overview definition; this paper follows the later definition while keeping interpretability outside the official-generator box.
+
+Figure~\ref{fig:scope} states the scope map used throughout.
+Official \Mn{} chat, official \Mnt{} generator, default-off interp preview, and \Mnth{} (Evo) are different boxes.
+Mixing them is a category error.
+This manuscript is \emph{not} another overall \Mnt{} training paper: it situates interp briefly against those boxes and then stays on multi-level interpretability.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=6pt,minimum width=3.2cm,minimum height=1.7cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=blue!8] (n01) {\textbf{Official Model N 0.1}\\frozen generator +\\prefix head + tokenizer\\+ decode-side splice chat};
+\node[box,fill=green!12,right=0.5cm of n01] (n02) {\textbf{Official Model N 0.2}\\adopted OpenWebText\\generator @ step 108000\\\texttt{finetune} format};
+\node[box,fill=orange!18,right=0.5cm of n02] (interp) {\textbf{Interp preview (PR \#23)}\\hooks / cache / lenses\\interventions / audit\\default off; not chat};
+\node[box,fill=gray!15,below=0.9cm of $(n01)!0.5!(interp)$] (n03) {\textbf{Model N 0.3 (Evo)}\\out of scope here};
+\draw[arr] (n01) -- node[above,font=\scriptsize]{freeze} (n02);
+\draw[arr,dashed] (n02) -- node[above,font=\scriptsize]{same repo} (interp);
+\draw[arr,dashed] (n02) -- node[right,font=\scriptsize,pos=0.4]{not this paper} (n03);
+\end{tikzpicture}
+\caption{Scope map. Official \Mnt{} is the adopted generator checkpoint. Phase~1 interpretability is a default-off preview on repository \texttt{main}, not official chat and not official generator weights.}
+\label{fig:scope}
+\end{figure}
+
+The contributions are as follows.
+\begin{enumerate}
+  \item A remapping of a transformer-centric interpretability workbench onto residual VQ codes, square-scale grids, and the coarse-to-fine \sys{} generator, with iWSP (programmatic write/edit without backpropagation) as the primary method~\citep{mehta2026iwsp}.
+  \item An implemented package \texttt{ncm\_iwsp\_gpt1/interp/} with named hooks, activation/code cache, two native lenses, codebook/square interventions, programmed-edit audit with restore, loader/CLI, and three window-task families.
+  \item Verified hook-catalog counts ($423$ / $426$ / $109$), twelve green pytest tests on PR~\#23, and a documented random-init smoke slice plus programmed-edit audit---reported as plumbing, not as knowledge or quality results.
+  \item An inventory of the $300$-case Package~E evaluation design (21 feature files) as a plan, with converted-checkpoint-only quality gates and open scoring gaps named explicitly and left unscored.
+  \item Explicit deferred work: full-weight quality slices, prefix-head/planner collection, generator-site ablation and path patching, SAE contrast, UI, and additional task families.
+\end{enumerate}
+
+\section{Related work}
+\label{sec:related}
+
+\paragraph{Next-concept and residual VQ.}
+\citet{kumbong2026ncm} introduce \NCM{} as multiscale residual VQ tokenization plus parallel within-level code prediction.
+Residual discrete codes go back to VQ-VAE and nested / multi-scale codecs~\citep{vandenoord2017vqvae,zeghidour2021soundstream,tian2024var,rippel2014nested}.
+\sys{} follows the official \NCM{} pattern at GPT-1 width and freezes level~$0$ out of the generator.
+
+\paragraph{Interpretable weight-space programming.}
+iWSP writes and edits weights or features programmatically, then evaluates and audits, without treating backpropagation as the primary editing tool~\citep{mehta2026iwsp}.
+Related work argues that weight-space programming need not be tied to transformers~\citep{ok2026wsp}.
+Phase~1 interpretability is designed around that loop: write $\rightarrow$ evaluate $\rightarrow$ audit $\rightarrow$ iterate.
+
+\paragraph{Transformer mechanistic interpretability (contrast, not primary).}
+TransformerLens exposes residual streams, heads, and MLPs for GPT-style causal models~\citep{nanda2022transformerlens,elhage2021mathematical}.
+Sparse autoencoders and SAE-Lens seek overcomplete feature dictionaries in continuous activations~\citep{bricken2023monosemanticity,bloom2024saelens}.
+Those tools are the \emph{source plan} that Phase~1 remaps; they are not installed onto \sys{}.
+The residual-VQ codebook is already a native discrete concept dictionary; gradient SAEs are optional later contrast only and were not implemented in Phase~1.
+
+\paragraph{Language-model lineage (naming only).}
+GPT-1 / GPT-2 supply the width and BPE vocabulary used by \sys{}~\citep{radford2018gpt,radford2019gpt2}.
+This work is not a 2018 OpenAI GPT-1 weight port.
+NCM-GPT1 (gradient-trained, separate line) must not be mixed with NCM-iWSP-GPT1.
+
+\section{Preliminaries}
+\label{sec:prelim}
+
+\subsection{Tokens, residual codes, and level schedule}
+
+Let $\mathcal{T}$ be the GPT-2 BPE vocabulary (padded to $50304$ on the target).
+A length-$L$ window $x^{1:L}$ is encoded into residual codes $r_0,\ldots,r_{K-1}$ with lengths
+\begin{equation}
+  \ell_k=(k+1)^2,\qquad k=0,\ldots,22
+  \label{eq:ell}
+\end{equation}
+on the release schedule, except that the final width is clamped to $L{=}512$ rather than $23^{2}{=}529$, yielding $[1,4,\ldots,484,512]$ and $\sum_k \ell_k=4307$.
+At level $k$, each of $\ell_k$ cells selects an index in $\{1,\ldots,4096\}$.
+Cumulative reconstruction is decoded by frozen $p_\psi$ to token logits for the whole window.
+Figure~\ref{fig:levels} contrasts the $23$-level target schedule with the six-level smoke stand-in used for plumbing.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.26cm,y=0.26cm,font=\scriptsize]
+\foreach \k/\ell in {0/1,1/4,2/9,3/16,4/25,5/36,6/49,7/64} {
+  \pgfmathsetmacro{\s}{sqrt(\ell)}
+  \fill[blue!15] ({\k*3.0},0) rectangle ++({\s*0.5},{\s*0.5});
+  \draw[blue!50!black] ({\k*3.0},0) rectangle ++({\s*0.5},{\s*0.5});
+  \node at ({\k*3.0+0.3},-1.0) {$k{=}\k$};
+  \node at ({\k*3.0+0.3},-1.9) {$\ell{=}\ell$};
+}
+\node[anchor=west] at (0,-3.2) {\textbf{Target schedule (schematic early levels):} continues to $k{=}22$, $\ell{=}512$; codebook $4096$; $12$ layers / $768$.};
+\foreach \k/\ell in {0/1,1/4,2/9,3/16,4/25,5/32} {
+  \pgfmathsetmacro{\s}{sqrt(\ell)}
+  \fill[orange!25] ({\k*3.0},-5.2) rectangle ++({\s*0.5},{\s*0.5});
+  \draw[orange!60!black] ({\k*3.0},-5.2) rectangle ++({\s*0.5},{\s*0.5});
+  \node at ({\k*3.0+0.3},-6.2) {$k{=}\k$};
+  \node at ({\k*3.0+0.3},-7.1) {$\ell{=}\ell$};
+}
+\node[anchor=west] at (0,-8.4) {\textbf{Smoke stand-in:} $[1,4,9,16,25,32]$; codebook $64$; $2$ layers; context $32$. Not the official release schedule.};
+\end{tikzpicture}
+\caption{Square residual level schedules. Top: target (official architecture). Bottom: smoke stand-in used for random-init plumbing. The two scales must not be conflated.}
+\label{fig:levels}
+\end{figure}
+
+\subsection{Generator factorization and attention}
+
+With \texttt{predict\_level0} false, $r_0$ is not a generator training target.
+The generator $p_\theta$ is a $12$-layer / $768$ / $12$-head network with rotary positions, level encodings, query--key normalization, and \emph{block-diagonal} attention within levels: each square level attends to the prefix and to its own cells, in parallel, and not to other levels.
+Generation is coarse-to-fine \emph{across} levels; same-layer codes are predicted in parallel.
+VQ decode reconstructs a full window; official chat may then splice a planned Assistant span via TinyLlama.
+Planner hooks are named but deferred in Phase~1.
+
+\subsection{Official path versus interpretability instrumentation}
+
+Figure~\ref{fig:paths} separates the official readable chat path from the interp instrumentation path.
+Official chat does not enable interp.
+Interp loads via \texttt{load\_hooked\_ncm}, reusing \texttt{build\_models} / weight preparation without TransformerLens.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  node distance=0.32cm and 0.4cm,
+  b/.style={draw,rounded corners=1pt,align=center,inner sep=4pt,fill=blue!6},
+  i/.style={draw,rounded corners=1pt,align=center,inner sep=4pt,fill=orange!12},
+  arr/.style={-{Latex},thick}
+]
+\node[b] (ph) {prefix head\\$r_0$};
+\node[b,right=of ph] (gen) {generate\\$r_{1:22}$};
+\node[b,right=of gen] (vq) {VQ decode\\window};
+\node[b,right=of vq] (sp) {decode-side\\splice};
+\node[b,right=of sp] (sl) {slice\_reply};
+\draw[arr] (ph)--(gen)--(vq)--(sp)--(sl);
+\node[above=0.12cm of $(ph)!0.5!(sl)$,font=\small\bfseries] {Official chat path (\texttt{official\_chat.sh}; interp off)};
+\node[i,below=1.15cm of gen] (hooks) {named hooks\\token / codebook /\\square / vq / gen};
+\node[i,right=0.35cm of hooks] (cache) {run\_with\_cache};
+\node[i,right=0.35cm of cache] (lens) {square + gen\\lenses};
+\node[i,right=0.35cm of lens] (intv) {patch / ablate\\steer / audit};
+\draw[arr] (hooks)--(cache)--(lens)--(intv);
+\node[below=0.15cm of $(hooks)!0.5!(intv)$,font=\small\bfseries] {Interp instrumentation path (default-off preview; PR \#23)};
+\draw[arr,dashed] (gen.south) -- (hooks.north);
+\draw[arr,dashed] (vq.south) -- (lens.north);
+\end{tikzpicture}
+\caption{Official chat path versus Phase~1 interpretability instrumentation. The two paths share the NCM backbone; official chat does not enable interp.}
+\label{fig:paths}
+\end{figure}
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Concept stack and hook prefixes}
+
+Figure~\ref{fig:stack} summarizes the inspectable concept levels and hook prefixes implemented in \texttt{ncm\_iwsp\_gpt1/interp/hooks.py}.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  layer/.style={draw,rounded corners=2pt,align=left,inner sep=5pt,minimum width=11.2cm},
+  arr/.style={-{Latex}}
+]
+\node[layer,fill=blue!8] (t) {\texttt{token.*} --- GPT-2 ids, \texttt{wte}/\texttt{wpe}, encoder out, pre-quant, decoder hidden, token logits};
+\node[layer,fill=green!10,below=0.25cm of t] (c) {\texttt{codebook.*} --- discrete residual-VQ atoms (\texttt{vq.embeddings[k]}; 4096 target / 64 smoke)};
+\node[layer,fill=yellow!15,below=0.25cm of c] (s) {\texttt{square.level.\{k\}.*} --- width, indices, upsampled, running, pooled\_next};
+\node[layer,fill=orange!12,below=0.25cm of s] (v) {\texttt{vq.residual/quantized/cumulative.\{k\}} --- residual VQ depth};
+\node[layer,fill=purple!10,below=0.25cm of v] (g) {\texttt{gen.*} --- prefix, latents, block Q/K/V/MLP/residuals, per-level code logits};
+\node[layer,fill=gray!18,dashed,below=0.25cm of g] (d) {Deferred (named, not collected): \texttt{prefix\_head.level0\_logits}, \texttt{planner.*}};
+\draw[arr] (t)--(c)--(s)--(v)--(g)--(d);
+\end{tikzpicture}
+\caption{Multi-level concept stack and hook prefixes. Phase~1 collects token through generator sites; prefix-head and planner sites are named only.}
+\label{fig:stack}
+\end{figure}
+
+Hook names are produced by \texttt{hook\_points\_from\_spec(levels, n\_layer)} without instantiating modules.
+Target ($L{=}512$, $23$ levels, $12$ layers): $423$ names ($12$ token, $70$ codebook, $114$ square, $69$ vq, $158$ gen).
+With \texttt{--deferred}: $426$.
+Smoke ($L{=}32$, six levels, $2$ layers): $109$.
+No 12/768 weights are required for the catalog.
+
+\subsection{Loader, cache, and CLI}
+
+\texttt{loader.py} exposes \texttt{load\_hooked\_ncm} over \texttt{configs/interp\_smoke.yaml} (default) or a user copy pointed at \texttt{configs/target.yaml} plus a \emph{converted} iWSP checkpoint in a new directory.
+\texttt{cache.py} implements \texttt{run\_with\_cache} over selected sites; Q/K/V and attention patterns are optional.
+\texttt{cli.py} provides \texttt{hooks}, \texttt{slice}, and related entrypoints via \texttt{python -m ncm\_iwsp\_gpt1.interp}.
+\texttt{MODEL\_NAME} and official chat scripts are never rewritten by this package.
+
+\subsection{Two native lenses}
+
+Figure~\ref{fig:lenses} contrasts the two lenses with a transformer residual unembed (not used).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  b/.style={draw,rounded corners=2pt,align=center,inner sep=5pt,minimum width=3.4cm},
+  arr/.style={-{Latex},thick}
+]
+\node[b,fill=gray!15,dashed] (bad) {Transformer\\residual unembed\\(not the object here)};
+\node[b,fill=blue!10,below left=0.9cm and -0.2cm of bad] (sq) {\textbf{Square decode lens}\\\texttt{idx\_to\_z\_q\_upto(n)}\\$\rightarrow$ VQ decoder\\token logits};
+\node[b,fill=green!12,below right=0.9cm and -0.2cm of bad] (gn) {\textbf{Generator concept lens}\\block residual / final LN\\$\rightarrow$ per-level\\codebook heads};
+\draw[arr,dashed] (bad)--(sq);
+\draw[arr,dashed] (bad)--(gn);
+\node[below=0.15cm of $(sq)!0.5!(gn)$,align=center] {Native readouts for residual VQ + coarse-to-fine generator};
+\end{tikzpicture}
+\caption{Square decode lens versus generator concept lens. Neither is a causal-LM residual-stream logit lens.}
+\label{fig:lenses}
+\end{figure}
+
+\subsection{Interventions and programmed-edit audit}
+
+Interventions in \texttt{interventions.py} operate on discrete codes and reconstructed latents:
+\begin{itemize}
+  \item \textbf{Patch:} replace selected square-level code slices of a corrupted window with clean codes; measure token or code logits.
+  \item \textbf{Zero / mean ablate:} override a level's codebook contribution before upsample + \texttt{quant\_resi} ($\Phi$).
+  \item \textbf{Steer:} activation steer on running / partial latents, or programmed write to one codebook row (\texttt{steer\_codebook\_entry}) with restore record.
+\end{itemize}
+Important caveats (stated, not hidden): zero-ablate still runs upsample + \texttt{quant\_resi}, so the latent need not be exactly zero; a constant all-ones steer can be wiped by decoder LayerNorm, so the smoke audit used \texttt{linspace(-1,1)} rather than a uniform vector; steer an entry that is actually used in the window.
+Figure~\ref{fig:interventions} summarizes the intervention types; Figure~\ref{fig:iwsp} shows the audit loop.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  b/.style={draw,rounded corners=2pt,align=center,inner sep=5pt,minimum width=2.6cm,minimum height=1.35cm},
+  arr/.style={-{Latex}}
+]
+\node[b,fill=blue!10] (p) {\textbf{Patch}\\clean $\rightarrow$ corrupted\\code slices};
+\node[b,fill=orange!12,right=0.4cm of p] (a) {\textbf{Ablate}\\zero / mean\\(+ $\Phi$ caveat)};
+\node[b,fill=green!12,right=0.4cm of a] (s) {\textbf{Steer}\\latent or\\codebook write};
+\node[b,fill=yellow!15,right=0.4cm of s] (r) {\textbf{Restore}\\after audit};
+\draw[arr] (p)--(a)--(s)--(r);
+\end{tikzpicture}
+\caption{Intervention types at codebook / square levels. Zero-ablate still applies upsample and \texttt{quant\_resi}; uniform steers may be removed by decoder LayerNorm.}
+\label{fig:interventions}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  m/.style={draw,rounded corners=2pt,align=center,inner sep=6pt,minimum width=2.3cm},
+  arr/.style={-{Latex},thick}
+]
+\node[m,fill=blue!10] (w) {Write\\programmed\\edit};
+\node[m,fill=green!12,right=0.55cm of w] (e) {Evaluate\\metrics};
+\node[m,fill=yellow!15,right=0.55cm of e] (a) {Audit\\report};
+\node[m,fill=orange!12,right=0.55cm of a] (i) {Iterate\\or stop};
+\draw[arr] (w)--(e)--(a)--(i);
+\draw[arr,dashed] (i.south) -- ++(0,-0.55) -| node[pos=0.25,below,font=\scriptsize]{no backprop} (w.south);
+\node[below=1.1cm of $(w)!0.5!(i)$,align=center,font=\small] {iWSP loop: programmatic edit, not a gradient step};
+\end{tikzpicture}
+\caption{Programmed-edit audit loop. Weights are restored after the smoke audit (\texttt{restore=True}).}
+\label{fig:iwsp}
+\end{figure}
+
+\subsection{Window tasks}
+
+Phase~1 tasks are window tasks, not causal next-token prompts (\texttt{tasks.py}):
+factual recall (\texttt{factual\_capitals\_france}), local repeated token, and a copy/alternation analogue.
+Each case materializes clean/corrupted packed windows and locates target/contrast spans inside the window.
+
+\section{Experiments}
+\label{sec:experiments}
+
+\subsection{Hook catalog counts}
+
+Table~\ref{tab:hooks} reports verified catalog sizes.
+Counts come from the pure naming function; no target weights were loaded.
+
+\begin{table}[t]
+\centering
+\caption{Hook catalog sizes. Target uses $23$ levels and $12$ generator layers; smoke uses six levels and two layers.}
+\label{tab:hooks}
+\smallskip
+\begin{tabular}{lrrr}
+\toprule
+Setting & Names & With deferred & Notes \\
+\midrule
+Target $512$ / $12$ & $423$ & $426$ & no weights required \\
+Smoke $32$ / $2$ & $109$ & --- & stand-in schedule \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  bar/.style={draw,fill=blue!25},
+]
+\node at (0,2.2) {\textbf{Target hook breakdown (423 names)}};
+\draw[bar] (0,0) rectangle (1.2,1.6); \node at (0.6,-0.35) {token}; \node at (0.6,1.8) {12};
+\draw[bar] (1.5,0) rectangle (2.7+1.5,1.6*70/158); \node at (2.85,-0.35) {codebook}; \node at (2.85,1.0) {70};
+\draw[bar] (4.5,0) rectangle (4.5+2.4,1.6*114/158); \node at (5.7,-0.35) {square}; \node at (5.7,1.35) {114};
+\draw[bar] (7.2,0) rectangle (7.2+1.8,1.6*69/158); \node at (8.1,-0.35) {vq}; \node at (8.1,0.95) {69};
+\draw[bar] (9.3,0) rectangle (9.3+2.6,1.6); \node at (10.6,-0.35) {gen}; \node at (10.6,1.8) {158};
+\end{tikzpicture}
+\caption{Breakdown of the $423$ target hook names by prefix group.}
+\label{fig:hookbreak}
+\end{figure}
+
+\subsection{Pytest and CI on PR \#23}
+
+Twelve tests in \texttt{tests/test\_interp\_hooks.py}, \texttt{test\_interp\_cache.py}, and \texttt{test\_interp\_interventions.py} cover schedule uniqueness, cache shapes, lenses, patch-all recovery, ablations, steers, and audit reporting.
+They were green locally and in two GitHub Actions pytest checks on head \texttt{4cea5ff} (completed about $2026$-$12$-$03$~$12$:$39$:$52$ and $12$:$39$:$59$ Asia/Hong\_Kong; UTC originals $04$:$39$:$52$Z / $04$:$39$:$59$Z).
+Squash merge commit on \texttt{main}: \texttt{bbe2a6ce693c69176e6d9c78169790640f09fe31}.
+Branch head before squash: \texttt{4cea5ffd07a93450f5b2aaccdaf18b703b31a162}; parent \texttt{2b4260e79d2b745809ec5fc72306fe970c3cbe4a}.
+Diff: $18$ files, ${+}2081$/$-0$.
+We do not invent coverage percentages or wall-clock runtimes beyond those CI completion times.
+
+\subsection{Smoke slice on random init (plumbing only)}
+
+Figure~\ref{fig:smoke} sketches the smoke protocol.
+Config: \texttt{configs/interp\_smoke.yaml} $\rightarrow$ \texttt{configs/gpt1\_data.yaml}; init random; seed~$0$; device \texttt{cpu}; $n\_layer{=}2$; context~$32$; codebook~$64$; levels $[1,4,9,16,25,32]$.
+This is a smaller N-0.2-structured stand-in, not the official $23$-level / $12$-layer release, and not a converted iWSP checkpoint.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  m/.style={draw,rounded corners=2pt,align=center,inner sep=5pt},
+  arr/.style={-{Latex}}
+]
+\node[m,fill=orange!15] (cfg) {interp\_smoke.yaml\\random init, seed 0};
+\node[m,fill=blue!10,right=0.45cm of cfg] (tasks) {3 window tasks\\clean / corrupted};
+\node[m,fill=green!12,right=0.45cm of tasks] (patch) {patch-all\\max $|$logit err$|{=}0$};
+\node[m,fill=yellow!15,right=0.45cm of patch] (aud) {codebook steer\\audit + restore};
+\draw[arr] (cfg)--(tasks)--(patch)--(aud);
+\node[below=0.35cm of $(cfg)!0.5!(aud)$,align=center] {Plumbing success only. Random-init lens top-tokens are not knowledge results.};
+\end{tikzpicture}
+\caption{Smoke protocol schematic. All measured numbers below are random-init probes, not trained-model interpretability findings.}
+\label{fig:smoke}
+\end{figure}
+
+\paragraph{Patch-all plumbing.}
+On all three tasks, patch-all max absolute logit error versus clean decode logits was $0.0$: exact recovery of clean logits after replacing all corrupted codes with clean codes.
+
+\paragraph{Task logit\_diffs (random-init probes, not knowledge).}
+\begin{itemize}
+  \item \texttt{factual\_capitals\_france}: clean $-1.349226$, corrupted $-1.570909$.
+  \item \texttt{local\_repeated\_token}: clean $1.285722$, corrupted $-0.077933$.
+  \item \texttt{copy\_alternation}: clean $-0.095163$, corrupted $0.293620$.
+\end{itemize}
+Square decode lens top tokens on this random-init run are not meaningful knowledge; they must not be graded as concept-decoding success or failure.
+
+\paragraph{Programmed-edit audit.}
+Timestamp $2026$-$12$-$03$~$12$:$33$:$20$ Asia/Hong\_Kong.
+Reason: add $0.5$ times a \texttt{linspace(-1,1)} direction to the level-$0$ codebook entry actually used by the probe window; measure reconstruction token CE and capital-token logit difference.
+Site: \texttt{vq.embeddings.0.weight[28]}.
+Recorded \texttt{git\_commit}: \texttt{2b4260e79d2b745809ec5fc72306fe970c3cbe4a} (PR parent / worktree; not the squash merge \texttt{bbe2a6c}).
+Metrics: token\_ce $10.475393\!\rightarrow\!10.550746$ ($\Delta{+}0.075353$); logit\_diff $-1.349226\!\rightarrow\!-1.658872$ ($\Delta{-}0.309646$).
+Code path uses \texttt{restore=True} / \texttt{restore\_codebook\_entry}; weights were restored after audit.
+These deltas are not framed as trained-model interpretability findings.
+
+\section{Evaluation design: 300-case Package E plan}
+\label{sec:evalplan}
+
+A $300$-case interpretability pack lives as $21$ feature files under the Tester handoff directory, indexed by \texttt{INDEX.md}, with naming \texttt{test-case-\{kebab-feature-name\}.md} and unique IDs.
+Figure~\ref{fig:taxonomy} shows the taxonomy as a \emph{plan}, not a scorecard.
+Existing interp pytest covers only part of the hook/cache/intervention cases.
+Preview-related cases (thinking / tools / skills / memory / RSI) point at existing suites rather than claiming a new official-chat eval.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  b/.style={draw,rounded corners=1pt,align=center,inner sep=3pt,fill=blue!8},
+  p/.style={draw,rounded corners=1pt,align=center,inner sep=3pt,fill=orange!10}
+]
+\node[b] (h) {TC-HOOK\\20};
+\node[b,right=0.2cm of h] (t) {TC-TOKEN\\16};
+\node[b,right=0.2cm of t] (c) {TC-CODEBOOK\\28};
+\node[b,right=0.2cm of c] (s) {TC-SQUARE\\22};
+\node[b,right=0.2cm of s] (v) {TC-VQ\\16};
+\node[b,below=0.35cm of h] (sq) {TC-SQLENS\\14};
+\node[b,right=0.2cm of sq] (gl) {TC-GENLENS\\14};
+\node[b,right=0.2cm of gl] (ca) {TC-CACHE\\18};
+\node[b,right=0.2cm of ca] (au) {TC-AUDIT\\16};
+\node[b,right=0.2cm of au] (tk) {TC-TASK\\14};
+\node[b,below=0.35cm of sq] (ld) {TC-LOAD\\14};
+\node[b,right=0.2cm of ld] (at) {TC-ATTN\\12};
+\node[b,right=0.2cm of at] (cf) {TC-C2F\\12};
+\node[b,right=0.2cm of cf] (l0) {TC-L0\\10};
+\node[b,right=0.2cm of l0] (of) {TC-OFFICIAL\\12};
+\node[p,below=0.35cm of ld] (th) {preview\\THINK/TOOL/...};
+\node[p,right=0.25cm of th] (cn) {TC-CONSTR\\8};
+\node[right=0.3cm of cn,align=left] {Total $300$ cases\\plan only; unscored};
+\end{tikzpicture}
+\caption{Package~E test-case taxonomy ($21$ files, $300$ cases). This figure is an evaluation design inventory, not a completed scorecard.}
+\label{fig:taxonomy}
+\end{figure}
+
+\paragraph{Quality gates needing a converted checkpoint.}
+Plumbing may be checked on smoke random init, but quality / real-weight gates need a converted-format checkpoint in a \emph{new} directory: \texttt{TC-VQ-008}, \texttt{TC-SQLENS-010}, \texttt{TC-GENLENS-014}, \texttt{TC-TASK-010}, \texttt{TC-C2F-012}, \texttt{TC-LOAD-010}, \texttt{TC-LOAD-014}, \texttt{TC-CONSTR-008}.
+
+\paragraph{Do not grade as knowledge failure on smoke random init.}
+\texttt{TC-SQLENS-009}, \texttt{TC-TASK-009}, \texttt{TC-AUDIT-015}.
+
+\paragraph{Open scoring gaps.}
+\texttt{TC-TASK-011} and \texttt{TC-TASK-012} (\texttt{find\_span} first-match versus last-cycle scoring) remain unresolved in the case files; this paper does not invent a resolution.
+
+\section{Implementation inventory}
+\label{sec:impl}
+
+Phase~1 lives in package \texttt{ncm\_iwsp\_gpt1/interp/} with modules \texttt{hooks.py}, \texttt{loader.py}, \texttt{cache.py}, \texttt{code\_lens.py}, \texttt{interventions.py}, \texttt{tasks.py}, \texttt{audit\_report.py}, \texttt{metrics.py}, \texttt{windows.py}, \texttt{cli.py}, plus \texttt{\_\_init\_\_.py} and \texttt{\_\_main\_\_.py}.
+Supporting artifacts include \texttt{configs/interp\_smoke.yaml}, tests \texttt{tests/test\_interp\_hooks.py}, \texttt{test\_interp\_cache.py}, \texttt{test\_interp\_interventions.py}, and mapping document \texttt{docs/n02\_multilevel\_interpretability.md}.
+A short Traditional Chinese pointer appears in the repository \texttt{README.md}.
+The implementation worktree that produced the merge was isolated from official chat scripts and frozen \Mn{} artifacts; the merge itself is the squash commit on \texttt{main} cited above.
+
+\subsection{What was remapped, and what was not}
+
+The attached workbench plan asked for model loading with named hooks, prompt/task sets, activation caches, a logit lens, attention/MLP analysis, activation patching, path patching, SAEs / feature steering, circuits, reports, and a UI.
+Phase~1 maps those requirements onto residual codes as follows (full table in the mapping document):
+\begin{itemize}
+  \item Loading and named hooks: implemented without TransformerLens.
+  \item Tasks: three window families; broader NLP suites deferred.
+  \item Cache: implemented for token, codebook, square, VQ-depth, and generator sites.
+  \item Lenses: square decode and generator concept lenses, not residual unembeds.
+  \item Attention / MLP: optional cache sites only; head entropy and neuron browsers deferred.
+  \item Patching: codebook / square levels implemented; residual-stream / head / MLP site patching deferred.
+  \item Path patching and circuits: deferred.
+  \item Steering: codebook / running-latent programmed steers are primary; SAE contrast deferred.
+  \item Reports: Markdown/JSON slice and audit writers implemented; HTML/PDF UI deferred.
+\end{itemize}
+
+\subsection{Constraints that Phase~1 refuses to violate}
+
+\texttt{predict\_level0} stays false.
+Official chat does not gain an interp flag by default.
+\texttt{MODEL\_NAME} is not rewritten to ``Model N 0.2'' when preview modules exist.
+Infini-attention and unfinished remaining-docs training are not folded into the interp default target.
+Official \Mn{} splice directories are not the default checkpoint for quality grading.
+Converted checkpoints, when used later, must live in a new directory rather than overwriting frozen release objects.
+
+\section{Discussion and limitations}
+
+\label{sec:discussion}
+
+Phase~1 shows that an iWSP-native interpretability surface can be built on residual codes without pretending the model is a causal residual-stream transformer.
+The measured successes are plumbing: unique hook names, cache/lens shapes, exact patch-all recovery on random init, and a restoreable programmed codebook edit with recorded metric deltas.
+They are not evidence that random-init lenses decode concepts, and they are not a quality audit of official \Mnt{} generator weights.
+
+Limitations are deliberate.
+Full 12/768 converted iWSP weights were never loaded for a quality slice in the reports cited here.
+Official \Mn{} / splice artifacts are not the default interp target.
+Prefix-head and planner collection, generator-site (head/MLP) ablation and patching, path patching and circuit graphs, optional SAE contrast, UI, and broader task families (IOI, sentiment, and so on) are deferred.
+Local workstation hardware is omitted from this discussion, matching the \Mnt{} overview convention.
+Unrun Package~E cases are not given invented scores.
+
+\subsection{Relation to Package E and the Tester}
+
+Package~E is the interpretability handoff in the broader SIT inventory (packages A--G).
+The $300$ cases prepared for the Tester are the evaluation \emph{design} that Phase~1 plumbing is meant to support; they are not folded into Packages A--D or F--G scorecards, and they are not claimed as executed here.
+Preview-path cases in that pack deliberately point at existing thinking / tools / skills / memory / RSI suites so that interp work does not invent a second official-chat evaluation surface.
+
+\section{Conclusion}
+
+\label{sec:conclusion}
+
+We documented Phase~1 multi-level concept interpretability for \Mnt{} as a default-off preview on \sys{}: named hooks, two native code lenses, codebook/square interventions, and a programmed-edit audit loop without backpropagation.
+Verified catalog counts, green pytest/CI on PR~\#23, and a random-init smoke slice plus audit are reported as plumbing.
+The $300$-case Package~E pack is an evaluation design, not a scored campaign.
+Official \Mnt{} remains the adopted step-$108{,}000$ generator; interp is not official chat.
+Deferred quality work stays deferred.
+
+\section*{Availability}
+\label{sec:availability}
+
+Source for \sys{} is \url{https://github.com/nicholashui/ncm-iwsp-gpt1}.
+Phase~1 interpretability landed as PR~\href{https://github.com/nicholashui/ncm-iwsp-gpt1/pull/23}{\#23} (squash \texttt{bbe2a6c}).
+Mapping document: \texttt{docs/n02\_multilevel\_interpretability.md}.
+Package: \texttt{ncm\_iwsp\_gpt1/interp/}.
+Smoke config: \texttt{configs/interp\_smoke.yaml}.
+Upstream \NCM{}: \url{https://github.com/HazyResearch/ncm}~\citep{kumbong2026ncm}.
+This manuscript does not upload weights, retarget official chat, or overwrite \Mn{} / overview paper directories.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+\section{Hook prefixes}
+\label{app:hooks}
+
+\begin{itemize}
+  \item \texttt{token.*} --- ids, embeddings, encoder/decoder sites, token logits.
+  \item \texttt{codebook.*} --- indices, embeds, tables per level.
+  \item \texttt{square.level.\{k\}.*} --- width, indices, upsampled, running, pooled\_next.
+  \item \texttt{vq.residual/quantized/cumulative.\{k\}}.
+  \item \texttt{gen.*} --- prefix, latents, blocks, \texttt{gen.level.\{k\}.code\_logits} for $k{\ge}1$.
+  \item Deferred: \texttt{prefix\_head.level0\_logits}, \texttt{planner.hidden}, \texttt{planner.logits}.
+\end{itemize}
+
+\section{Level schedule}
+\label{app:levels}
+
+\begin{table}[h]
+\centering
+\caption{Residual level lengths on the target schedule. Level $0$ is not a generator target. Final width is $512$, not $529$.}
+\label{tab:levels}
+\smallskip
+\begin{tabular}{rrrrrrrr}
+\toprule
+$k$ & $\ell_k$ & $k$ & $\ell_k$ & $k$ & $\ell_k$ & $k$ & $\ell_k$ \\
+\midrule
+0 & 1 & 6 & 49 & 12 & 169 & 18 & 361 \\
+1 & 4 & 7 & 64 & 13 & 196 & 19 & 400 \\
+2 & 9 & 8 & 81 & 14 & 225 & 20 & 441 \\
+3 & 16 & 9 & 100 & 15 & 256 & 21 & 484 \\
+4 & 25 & 10 & 121 & 16 & 289 & 22 & 512 \\
+5 & 36 & 11 & 144 & 17 & 324 &  &  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Smoke stand-in lengths: $1,4,9,16,25,32$ (six levels; context $32$; codebook $64$; $2$ generator layers).
+
+\section{Smoke protocol details}
+\label{app:smoke}
+
+\begin{itemize}
+  \item Config chain: \texttt{configs/interp\_smoke.yaml} $\rightarrow$ \texttt{configs/gpt1\_data.yaml}; \texttt{checkpoint: null}; seed~$0$; device \texttt{cpu}.
+  \item Tasks: \texttt{factual\_capitals\_france}, \texttt{local\_repeated\_token}, \texttt{copy\_alternation}.
+  \item Patch-all max abs logit error vs clean: $0.0$ on all three.
+  \item Audit site \texttt{vq.embeddings.0.weight[28]}; direction \texttt{linspace(-1,1)}; scale $0.5$; restore after audit.
+  \item Do not report platform strings or absolute config paths from the audit reproducibility block in published tables.
+\end{itemize}
+
+\section{Test-case ID namespaces}
+\label{app:ids}
+
+\begin{tabular}{llr}
+\toprule
+File & Prefix & Count \\
+\midrule
+\texttt{test-case-hook-catalog.md} & \texttt{TC-HOOK-*} & 20 \\
+\texttt{test-case-token-bpe-hooks.md} & \texttt{TC-TOKEN-*} & 16 \\
+\texttt{test-case-codebook-interventions.md} & \texttt{TC-CODEBOOK-*} & 28 \\
+\texttt{test-case-square-scale-hierarchy.md} & \texttt{TC-SQUARE-*} & 22 \\
+\texttt{test-case-residual-vq-depth.md} & \texttt{TC-VQ-*} & 16 \\
+\texttt{test-case-square-decode-lens.md} & \texttt{TC-SQLENS-*} & 14 \\
+\texttt{test-case-generator-concept-lens.md} & \texttt{TC-GENLENS-*} & 14 \\
+\texttt{test-case-activation-cache.md} & \texttt{TC-CACHE-*} & 18 \\
+\texttt{test-case-programmed-edit-audit.md} & \texttt{TC-AUDIT-*} & 16 \\
+\texttt{test-case-task-windows.md} & \texttt{TC-TASK-*} & 14 \\
+\texttt{test-case-interp-loader-and-cli.md} & \texttt{TC-LOAD-*} & 14 \\
+\texttt{test-case-block-diagonal-attention.md} & \texttt{TC-ATTN-*} & 12 \\
+\texttt{test-case-coarse-to-fine-generation.md} & \texttt{TC-C2F-*} & 12 \\
+\texttt{test-case-predict-level0.md} & \texttt{TC-L0-*} & 10 \\
+\texttt{test-case-thinking-preview.md} & \texttt{TC-THINK-*} & 14 \\
+\texttt{test-case-tool-use.md} & \texttt{TC-TOOL-*} & 14 \\
+\texttt{test-case-skills-preview.md} & \texttt{TC-SKILL-*} & 10 \\
+\texttt{test-case-memory-preview.md} & \texttt{TC-MEM-*} & 8 \\
+\texttt{test-case-rsi-preview.md} & \texttt{TC-RSI-*} & 8 \\
+\texttt{test-case-official-vs-preview-paths.md} & \texttt{TC-OFFICIAL-*} & 12 \\
+\texttt{test-case-interp-constraints.md} & \texttt{TC-CONSTR-*} & 8 \\
+\midrule
+Total &  & 300 \\
+\bottomrule
+\end{tabular}
+
+\section{Merged PR \#23}
+\label{app:pr}
+
+\begin{itemize}
+  \item Title: ``Add Phase 1 multi-level concept interpretability for Model N 0.2''.
+  \item URL: \url{https://github.com/nicholashui/ncm-iwsp-gpt1/pull/23}.
+  \item Head SHA: \texttt{4cea5ffd07a93450f5b2aaccdaf18b703b31a162} on \texttt{cursor/n02-multilevel-interp}.
+  \item Parent: \texttt{2b4260e79d2b745809ec5fc72306fe970c3cbe4a}.
+  \item Squash merge on \texttt{main}: \texttt{bbe2a6ce693c69176e6d9c78169790640f09fe31}.
+  \item Diff: $18$ files, ${+}2081$/$-0$.
+  \item CI: two GitHub Actions pytest checks on \texttt{4cea5ff} succeeded (completion times above).
+\end{itemize}
+
+\section{Deferred work}
+\label{app:deferred}
+
+\begin{itemize}
+  \item Full-weight default / converted-checkpoint quality runs.
+  \item Prefix-head and planner hook collection.
+  \item Generator-site (head/MLP) ablation and patching; path patching; circuit graphs.
+  \item Optional SAE contrast on generator residuals (clearly labeled contrast).
+  \item UI; additional task families (IOI, sentiment, refusal, translation, arithmetic).
+  \item Resolving \texttt{TC-TASK-011}/\texttt{TC-TASK-012} scoring rules before grading those cases.
+\end{itemize}
+
+\end{document}
