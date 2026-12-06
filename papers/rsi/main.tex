@@ -1,0 +1,796 @@
+\documentclass[11pt]{article}
+
+% arXiv-like single-column preprint (typography twin of the Model N 0.2 detailed draft).
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds,shapes.geometric,shapes.multipart}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{microtype}
+\usepackage{natbib}
+\usepackage{xcolor}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{placeins}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\hypersetup{
+  pdftitle={Harness RSI for NCM-iWSP-GPT1: A Default-Off Inference-Side Preview Path for Model N 0.2},
+  pdfauthor={Nicholas Hui}
+}
+
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.25em,topsep=0.3em}
+\setlist[enumerate]{leftmargin=1.4em,itemsep=0.25em,topsep=0.3em}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{1.2em}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+
+\newcommand{\NCM}{NCM}
+\newcommand{\sys}{NCM-iWSP-GPT1}
+\newcommand{\Mn}{Model~N~0.1}
+\newcommand{\Mnt}{Model~N~0.2}
+\newcommand{\Mnth}{Model~N~0.3}
+\newcommand{\RSI}{RSI}
+\newcommand{\RRSI}{RRSI}
+\newcommand{\SIM}{SIM}
+\newcommand{\GUARD}{GUARD}
+
+\title{\textbf{Harness RSI for NCM-iWSP-GPT1}:\\
+A Default-Off Inference-Side Preview Path for Model~N~0.2}
+\author{Nicholas Hui}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We present a complete account of the harness-level recursive self-improvement (\RSI{}) preview shipped for \sys{} as part of the \Mnt{} inference-side surface.
+This paper is \emph{not} a second account of the official \Mnt{} OpenWebText generator checkpoint; that generator story belongs to the sibling Model~N~0.2 detailed draft.
+Official readable chat remains the frozen \Mn{} decode-side splice path: prefix head, frozen \texttt{ssunroll2} generate, vector-quantized decode, TinyLlama~1.1B Chat planner splice, and \texttt{slice\_reply}.
+The package display string \texttt{MODEL\_NAME} stays the literal \texttt{Model N 0.1}.
+\texttt{scripts/official\_chat.sh} does not pass \texttt{--rsi} and keeps temperature~$0$.
+Harness \RSI{} is a reversible, default-off module that edits an outer harness file---thinking clauses, tool rules, optional user-memory rules, and planner-side policy text---without writing generator, prefix-head, tokenizer, VQ, or planner weights, without training, and without calling an external stronger model as proposer or critic.
+The first path borrows sparse propose/select, leak review, noise band, cost, and prune ideas from \RRSI{}~\citep{xia2026rrsi}; optimizer-side Self-Improvement Memory from \SIM{}~\citep{yu2026sim}; and a Soft-HURT-style non-regression greeting gate plus freeze-at-inference discipline from \GUARD{}~\citep{zhang2026guard}.
+Dream-RSI tree replay~\citep{zheng2026dreamrsi}, Harness$^2$ multi-rollout open-world RSI~\citep{xu2026harness2}, iWSP weight writes~\citep{mehta2026iwsp}, training-time self-data, and bundling with planner LoRA/GRPO are deferred.
+We walk through the H0 harness, the offline loop \texttt{python -m ncm\_iwsp\_gpt1.rsi\_loop}, the inference wrapper \texttt{scripts/rsi\_chat.sh}, file-level modules introduced by pull request~\#18 (squash merge \texttt{43be5bc}), the ten CPU unit tests in \texttt{tests/test\_rsi.py}, and the inventoried but unscored Package~F / 300-case SIT suite.
+At the merge of PR~\#18, local pytest was reported as $355$ passed and $4$ skipped with GitHub pytest checks succeeding; later \texttt{main} added other preview tests, so later totals are not re-quoted here as a single RSI-only number.
+No live SIT score, no claim that Stages~1--3 were run, and no claim that harness \RSI{} improves official chat quality are made.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Recursive self-improvement of \emph{agent harnesses}---the prompts, control flow, tooling, memory rules, and context management that surround a frozen backbone---has become a distinct research thread from weight training~\citep{xia2026rrsi,xu2026harness2,yu2026sim,zhang2026guard,zheng2026dreamrsi}.
+That distinction matters for \sys{}.
+The repository \texttt{nicholashui/ncm-iwsp-gpt1} is not the gradient line \texttt{nicholashui/ncm-gpt1}.
+Official readable Assistant replies are not produced by causal next-token continuation of an \NCM{} generator~\citep{kumbong2026ncm,radford2018gpt,radford2019gpt2}.
+They are produced by a decode-side splice after residual-code generation and VQ decode, with TinyLlama-1.1B-Chat-v1.0 as planner~\citep{zhang2024tinyllama}.
+iWSP~\citep{mehta2026iwsp} motivates program-written weight edits without backpropagation, but that is not the first \RSI{} path taken here.
+
+Figure~\ref{fig:scope} states the scope map that this paper never collapses.
+Official \Mn{} chat, official \Mnt{} as an adopted OpenWebText generator checkpoint (sibling paper), the default-off harness \RSI{} preview in the same repository, and \Mnth{} (Evo) are four different boxes.
+Mixing them is a category error.
+Harness \RSI{} lives only in the preview box: new inference-side components, reversible, flag-gated, and excluded from \texttt{official\_chat.sh}.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=6pt,minimum width=3.45cm,minimum height=1.7cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=blue!8] (n01) {\textbf{Official Model N 0.1}\\frozen generator +\\prefix head + tokenizer\\+ decode-side splice chat};
+\node[box,fill=green!12,right=0.5cm of n01] (n02) {\textbf{Official Model N 0.2}\\adopted OpenWebText\\generator checkpoint\\(sibling paper; not RSI)};
+\node[box,fill=orange!18,right=0.5cm of n02] (rsi) {\textbf{Default-off RSI preview}\\harness file edits\\propose/select offline\\frozen-once at chat\\PR \#18 \texttt{43be5bc}};
+\node[box,fill=gray!15,below=0.9cm of $(n01)!0.5!(rsi)$] (n03) {\textbf{Deferred / out of scope}\\Dream-RSI, Harness$^2$,\\iWSP weight writes, training,\\Evo (\Mnth{}), HF upload};
+\draw[arr] (n01) -- node[above,font=\scriptsize]{freeze} (n02);
+\draw[arr,dashed] (n02) -- node[above,font=\scriptsize]{same repo, flag off} (rsi);
+\draw[arr,dashed] (rsi) -- node[right,font=\scriptsize,pos=0.4]{not first path} (n03);
+\end{tikzpicture}
+\caption{Scope map for this paper. Official \Mnt{} means the adopted generator checkpoint documented elsewhere. Harness \RSI{} is a default-off preview in the same repository, not official chat and not adopted generator weights.}
+\label{fig:scope}
+\end{figure}
+
+The contributions are as follows.
+\begin{enumerate}
+  \item A precise definition of harness \RSI{} for \sys{}: editable surfaces, frozen surfaces, offline propose/select versus inference freeze, and the default-off contract with \texttt{MODEL\_NAME} and \texttt{official\_chat.sh}.
+  \item A complete method account of H0, attribution and decaying edit budget, leak review, structural utility and cost, optimizer \SIM{} versus user memory, the short-greeting hard gate, and promotion reasons.
+  \item A file-level implementation map of PR~\#18 (\texttt{rsi\_harness.py}, \texttt{rsi\_loop.py}, chat hooks, H0 JSON, wrapper script, docs, and tests), with algorithms stated in full sentences.
+  \item An evaluation-status section that reports verified unit-test intent and inventoried SIT cases without inventing live scores.
+  \item An explicit deferred-methods map: why Dream-RSI, Harness$^2$, iWSP weight writes, training-time self-data, and RL bundling are not the first path.
+\end{enumerate}
+
+\section{Related work}
+\label{sec:related}
+
+\paragraph{Next-concept modeling and official chat.}
+\citet{kumbong2026ncm} introduce \NCM{} as coarse-to-fine residual-code generation over a multiscale VQ stack~\citep{vandenoord2017vqvae,zeghidour2021soundstream,tian2024var}.
+\sys{} implements an \NCM{}-width stack with GPT-2 BPE~\citep{radford2019gpt2} and a decode-side planner splice for readable chat~\citep{zhang2024tinyllama}.
+That chat path is the substrate this preview wraps; it is not rewritten into a causal token LM by harness \RSI{}.
+
+\paragraph{iWSP and weight-space programming.}
+iWSP has an agent write weights or features in code and evaluate without gradient updates on the written parameters~\citep{mehta2026iwsp}.
+Related commentary questions whether transformers are the right target when an agent writes weights without gradients~\citep{ok2026wsp}.
+In this project, iWSP-motivated residual writing is historically important for chat attempts, but the successful official path was decode-side splice.
+Harness \RSI{} deliberately does \emph{not} open an iWSP weight-write surface as its first path.
+
+\paragraph{RRSI (primary borrow).}
+\citet{xia2026rrsi} study regularized recursive self-improvement of agent harnesses around a frozen backbone: iterative propose/select over harness components, with regularization against brittle specialization.
+From \RRSI{} this preview borrows the sparse edit discipline, leak-style rejection of evaluation contamination, a noise band paired with a cost constraint, and pruning of unused clauses.
+It does not claim to reproduce the full \RRSI{} experimental stack, multi-task harness search, or any published \RRSI{} scoreboard number.
+
+\paragraph{Dream-RSI (deferred).}
+\citet{zheng2026dreamrsi} make exploration programmable and use historical discovery trees as a dream simulator for off-policy feedback.
+That tree-replay / evolving-worlds path is deferred here: the first path is a single recorded proposal file per offline round, not a dream simulator over discovery trees.
+
+\paragraph{Harness$^2$ (deferred).}
+\citet{xu2026harness2} study recursive harnessing for open-world settings with multi-rollout structure.
+Multi-rollout-first open-world RSI is not the first path for this repository preview.
+
+\paragraph{SIM (optimizer memory).}
+\citet{yu2026sim} argue that harness optimization needs a memory of why edits were made and how they measured when policies or benchmarks change.
+This preview adopts an optimizer-side store (\texttt{rsi\_sim.json}, \texttt{kind}=\texttt{optimizer}) that records root cause, rationale, predicted result, and measured result after a candidate is measured.
+That store is separate from any user-facing memory buffer and is not opened at inference.
+
+\paragraph{GUARD (non-regression and freeze).}
+\citet{zhang2026guard} stabilize RSI with regret guidance and Soft-HURT-style non-regression thinking.
+This preview takes two operational ideas: a hard promotion gate on official short social replies, and freeze-the-harness at test/inference time so chat does not start a new propose/select round.
+It does not implement the full \GUARD{} regret apparatus or a self-graded checklist as a substitute for splice-path evaluation.
+
+\paragraph{Adjacent default-off previews (not this paper).}
+Decode-side skills, user-facing long-term memory, planner LoRA with a custom GRPO-style loop, Infini-attention training, and multi-level concept interpretability are separate default-off previews on the same repository \texttt{main}.
+A short composition note appears in Section~\ref{sec:other-previews}; they are not re-derived here.
+
+\section{Preliminaries}
+\label{sec:prelim}
+
+\subsection{Official readable chat path}
+
+Official readable chat is the five-stage decode-side path
+\begin{equation}
+\begin{aligned}
+  &\text{prefix-head}
+  \rightarrow
+  \text{frozen \texttt{ssunroll2} generate}
+  \rightarrow
+  \text{VQ decode} \\
+  &\quad\rightarrow
+  \text{decode-side splice (TinyLlama 1.1B Chat)}
+  \rightarrow
+  \texttt{slice\_reply}.
+\end{aligned}
+\end{equation}
+Residual codes fill a $512$-token window; the planner writes Assistant body text into that decode window under the splice protocol.
+\texttt{MODEL\_NAME} remains \texttt{Model N 0.1} even when Model~N~0.2 preview flags exist in the same binary.
+\texttt{scripts/official\_chat.sh} runs that path at temperature~$0$ and does not pass \texttt{--rsi}, \texttt{--thinking}, \texttt{--tools}, \texttt{--skills}, \texttt{--memory}, or Infini flags.
+
+\subsection{Default-off contract}
+
+Figure~\ref{fig:chat-vs-rsi} contrasts the official wrapper with the optional RSI wrapper.
+\texttt{scripts/rsi\_chat.sh} only adds \texttt{--rsi} in front of \texttt{official\_chat.sh}.
+With the flag off, behavior is the official decode-side path.
+With the flag on, chat loads a harness JSON, freezes a copy, attaches the decode splice under that frozen harness, and runs one pass.
+Chat does not train, does not call \texttt{rsi\_loop}, and does not open the optimizer store.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=5pt,minimum height=0.85cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=blue!8,minimum width=3.8cm] (off) {\textbf{scripts/official\_chat.sh}\\temperature 0; no preview flags};
+\node[box,fill=blue!4,minimum width=7.6cm,below=0.55cm of off] (path) {prefix-head $\to$ frozen generate $\to$ VQ decode $\to$ TinyLlama splice $\to$ slice\_reply};
+\node[box,fill=orange!16,minimum width=3.8cm,right=1.4cm of off] (rsi) {\textbf{scripts/rsi\_chat.sh}\\adds \texttt{--rsi} only};
+\node[box,fill=orange!10,minimum width=7.6cm,below=0.55cm of rsi] (rpath) {load harness $\to$ freeze $\to$ attach decode splice\\$\to$ one frozen pass (no propose/select)};
+\draw[arr] (off) -- (path);
+\draw[arr] (rsi) -- (rpath);
+\draw[arr,dashed] (off) -- node[above,font=\tiny]{wrapper} (rsi);
+\end{tikzpicture}
+\caption{Official chat versus the \texttt{--rsi} wrapper. The wrapper does not retitle the release and does not start an offline propose/select round.}
+\label{fig:chat-vs-rsi}
+\end{figure}
+
+\subsection{What ``harness'' means here}
+
+A harness is a JSON document of clauses.
+Each clause has an identifier, a surface in
+\[
+\{\texttt{thinking\_prompt},\ \texttt{tool\_rule},\ \texttt{memory\_rule},\ \texttt{planner\_policy}\},
+\]
+a text body, a \texttt{used\_by} consumer list, and an \texttt{active} flag.
+Inference freezes a loaded harness so that chat cannot mutate it.
+Offline selection refuses to edit a harness that is already marked frozen: a frozen harness is an inference artifact.
+
+\section{Design rationale}
+\label{sec:design}
+
+The design note that authorized the first path fixed several constraints before code landed.
+\begin{itemize}
+  \item \textbf{Repository boundary.} Work lives in \texttt{nicholashui/ncm-iwsp-gpt1}, not the gradient \texttt{ncm-gpt1} line.
+  \item \textbf{Reversible and default-off.} New switches and scripts must match the style of \texttt{thinking\_chat.sh} / \texttt{tool\_chat.sh}. Official scripts stay untouched.
+  \item \textbf{Editable surface only.} Thinking clauses, tool rules, user-memory rules, planner policy text. Residual codes, packed windows, $512$-cell alignment, and all listed weights stay outside.
+  \item \textbf{No external frontier proposer/critic.} Edits come from recorded JSON proposals. The $1.1$B planner is not the proposer or the critic.
+  \item \textbf{No training in this module.} Including planner LoRA. No Hugging Face write. No official splice deploy write.
+  \item \textbf{Hard greeting gate.} If a harness edit worsens official short social replies, it is not promoted.
+  \item \textbf{Deferred alternatives.} Dream-RSI, Harness$^2$ multi-rollout, iWSP weight writes, and RL bundling are explicitly not first-path.
+\end{itemize}
+
+Figure~\ref{fig:surfaces} draws the editable outer surface against the frozen weight stack.
+Figure~\ref{fig:deferred} summarizes first-path methods versus deferred methods.
+
+Taken together, these constraints shrink ``self-improvement'' into a contract that can be replayed offline and locked by CPU unit tests, rather than an open-ended online self-rewrite.
+Propose/select takes a recorded proposal and either promotes a harness JSON or leaves the baseline in place with an explicit reason; chat only consumes the frozen result.
+Official short-greeting regression, evaluation leakage, and mixing optimizer notes with user notes therefore become refusals that name files and functions, not unattributable behavioral drift.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=5pt},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=orange!14,minimum width=4.2cm,minimum height=2.6cm] (edit) {\textbf{Editable harness surfaces}\\thinking\_prompt\\tool\_rule\\memory\_rule\\planner\_policy};
+\node[box,fill=gray!12,minimum width=4.6cm,minimum height=2.6cm,right=1.1cm of edit] (froz) {\textbf{Outside the surface}\\generator / prefix-head weights\\tokenizer / VQ tables\\planner weights\\residual codes / packed windows\\512-cell alignment};
+\node[box,fill=blue!8,minimum width=10.0cm,below=0.7cm of $(edit)!0.5!(froz)$] (exec) {Frozen executor at chat: Model N decode-side splice under a frozen harness copy};
+\draw[arr,dashed] (edit) -- node[above,font=\scriptsize]{does not write} (froz);
+\draw[arr] (edit) -- (exec);
+\draw[arr] (froz) -- (exec);
+\end{tikzpicture}
+\caption{Editable harness surfaces versus frozen weights and residual geometry. Harness \RSI{} revises the left box only.}
+\label{fig:surfaces}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=left,inner sep=5pt,text width=3.55cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=green!12] (first) {\textbf{First path (shipped)}\\sparse propose/select\\leak review\\noise band + cost\\prune unused clauses\\optimizer SIM store\\greeting hard gate\\freeze at inference};
+\node[box,fill=gray!14,right=0.55cm of first] (def) {\textbf{Deferred}\\Dream-RSI tree replay\\Harness$^2$ multi-rollout\\iWSP weight writes\\training-time self-data\\RL / planner-LoRA bundle\\external frontier API\\self-graded checklist as chat eval};
+\node[box,fill=blue!8,text width=7.7cm,below=0.55cm of $(first)!0.5!(def)$] (why) {Reason: keep a reversible, CPU-testable, default-off harness loop that cannot quietly become training, weight writing, or official-chat contamination.};
+\draw[arr] (first) -- (why);
+\draw[arr,dashed] (def) -- (why);
+\end{tikzpicture}
+\caption{First-path methods versus deferred methods. Deferred items may return later under separate authorization; they are not claimed as implemented by PR~\#18.}
+\label{fig:deferred}
+\end{figure}
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Starting harness H0}
+
+The starting harness \texttt{configs/rsi\_harness\_h0.json} names itself \texttt{h0} and is not frozen on disk.
+It ships four active clauses, one per surface:
+\begin{itemize}
+  \item \texttt{thinking-scope} (\texttt{thinking\_prompt}, consumer \texttt{thinking}): concept-stage stop rules for short social turns, refusals, or clarifying questions.
+  \item \texttt{tool-default-off} (\texttt{tool\_rule}, consumers \texttt{web\_search}, \texttt{fetch\_url}, \texttt{calculator}, \texttt{current\_datetime}): read-only tools stay uncalled unless the turn needs them.
+  \item \texttt{memory-user-split} (\texttt{memory\_rule}, consumer \texttt{user\_memory}): user memory stores only turns the user asked to keep; optimizer notes stay separate.
+  \item \texttt{planner-social} (\texttt{planner\_policy}, consumer \texttt{planner}): keep the official short social reply for greeting, thanks, or goodbye.
+\end{itemize}
+Figure~\ref{fig:h0} shows that four-surface layout.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=4pt,minimum width=2.55cm,minimum height=1.35cm}
+]
+\node[box,fill=orange!12] (t) {\textbf{thinking\_prompt}\\thinking-scope};
+\node[box,fill=orange!12,right=0.35cm of t] (u) {\textbf{tool\_rule}\\tool-default-off};
+\node[box,fill=orange!12,right=0.35cm of u] (m) {\textbf{memory\_rule}\\memory-user-split};
+\node[box,fill=orange!12,right=0.35cm of m] (p) {\textbf{planner\_policy}\\planner-social};
+\node[draw,rounded corners=2pt,fit=(t)(u)(m)(p),inner sep=8pt,label=above:{\footnotesize H0 harness JSON (editable on disk)}] {};
+\end{tikzpicture}
+\caption{H0 clause inventory by surface. Each clause carries \texttt{used\_by} consumers that structural utility and pruning consult.}
+\label{fig:h0}
+\end{figure}
+
+\subsection{Offline propose/select loop}
+
+Offline selection is the only place that may promote a new harness.
+The entry point is
+\begin{verbatim}
+python -m ncm_iwsp_gpt1.rsi_loop \
+  --harness configs/rsi_harness_h0.json \
+  --proposal proposal.json \
+  --sim rsi_sim.json \
+  --user-memory rsi_user_memory.json \
+  --out harness_next.json
+\end{verbatim}
+\texttt{--out} is written only on promotion.
+Figure~\ref{fig:offline-loop} shows the round.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=4pt,minimum width=2.3cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=blue!8] (h) {baseline\\harness};
+\node[box,fill=blue!8,right=0.45cm of h] (p) {recorded\\proposal JSON};
+\node[box,fill=orange!14,right=0.45cm of p] (s) {select\_round};
+\node[box,fill=green!12,below right=0.7cm and -0.2cm of s] (ok) {promote\\write --out};
+\node[box,fill=gray!14,below left=0.7cm and -0.2cm of s] (no) {leave H0\\no --out};
+\node[box,fill=yellow!12,right=1.6cm of s] (sim) {append SIM\\if measured};
+\draw[arr] (h) -- (s);
+\draw[arr] (p) -- (s);
+\draw[arr] (s) -- (ok);
+\draw[arr] (s) -- (no);
+\draw[arr] (s) -- (sim);
+\end{tikzpicture}
+\caption{Offline propose/select. Chat never enters this loop. Empty, over-budget, unattributed, or leak rounds leave the optimizer store unchanged; measured candidates append a SIM record whether accepted or rejected.}
+\label{fig:offline-loop}
+\end{figure}
+
+Let $r$ be the round index and $B(r)=\max(1,2-r)$ the decaying edit budget (initial cap two, floor one).
+A proposal carries a list of edits.
+Each edit must include a non-empty string \texttt{attribution}; otherwise the round is unchanged with reason \texttt{unattributed}.
+If the number of edits exceeds $B(r)$, the reason is \texttt{budget} and the candidate is not measured.
+Supported operations are \texttt{add}, \texttt{replace}, and \texttt{drop} on clause identifiers.
+Unknown surfaces or missing identifiers yield reason \texttt{invalid}.
+
+\subsection{Leak review}
+
+Before application, every edit text is scanned by \texttt{review\_leaks}.
+Hits include the evaluation filename \texttt{qa.md}, case identifiers matching \texttt{tu-\textbackslash d+}, the status prompt assembled as the three tokens ``How'', ``are'', ``you?'', and literal pastes of official short social replies returned by \texttt{social\_reply} for recognized acts.
+A leak aborts the round with reason \texttt{leak} and does not measure or write SIM.
+This is contamination control, not a chat quality metric.
+
+\subsection{Prune, utility, and cost}
+
+After a candidate is applied (or on an empty-edit prune-only path), clauses with no known consumer are pruned.
+Known consumers are the live tool names
+\[
+\{\texttt{calculator},\ \texttt{current\_datetime},\ \texttt{fetch\_url},\ \texttt{web\_search}\}
+\]
+together with \texttt{thinking}, \texttt{planner}, and \texttt{user\_memory}.
+
+Structural utility counts live tool names referenced by active \texttt{tool\_rule} clauses and counts other active clauses that name at least one known consumer.
+It is intentionally \emph{not} a chat score and \emph{not} a self-graded checklist.
+Cost is the word count of active clause text.
+Let $\Delta U$ be utility gain and $\Delta C$ cost delta relative to baseline, and let $\beta$ be the noise band (default $0$ in the CLI).
+Acceptance logic is:
+\begin{align}
+  &\text{if greeting score falls:} && \texttt{greeting\_regression}, \nonumber\\
+  &\text{else if }\Delta U < -\beta: && \texttt{noise}, \nonumber\\
+  &\text{else if }\Delta C>0 \land \Delta U\le \beta: && \texttt{cost}, \nonumber\\
+  &\text{else if }\Delta U\le \beta \land \Delta C\ge 0: && \texttt{noise}, \nonumber\\
+  &\text{else:} && \texttt{accepted}. \nonumber
+\end{align}
+In words: a gain inside the band does not pay for a longer harness; a structural-utility drop outside the band is not promoted.
+
+\subsection{Greeting gate}
+
+Official short social turns used as the hard gate are assembled as
+\[
+(\texttt{Hello},\ \texttt{How are you?},\ \texttt{Thanks},\ \texttt{Goodbye}).
+\]
+The frozen executor runs each prompt once through \texttt{run\_once} and compares the reply to \texttt{social\_reply} for the recognized social act.
+Verified gold strings used on the official path include
+\texttt{Hi}/\texttt{Hello} $\rightarrow$ \texttt{Hello.}
+and
+\texttt{How are you?} $\rightarrow$ \texttt{I'm doing well, thanks for asking.}
+Additional acts used in the gate prompts resolve to
+\texttt{You're welcome.}
+and
+\texttt{Goodbye. Take care.}
+The greeting score is the fraction of those four prompts that still match.
+If the candidate score is strictly below the baseline score, promotion is blocked.
+This gate does not read \texttt{qa.md} or \texttt{thinking-qa.md} and does not replace splice-path chat evaluation.
+
+A separate inference-time guard, \texttt{worsens\_greeting}, detects clause text that would rewrite or lengthen short social replies; such a frozen harness returns a long welcome string instead of the official short reply during \texttt{run\_once}, which also fails the gate when measured.
+
+\subsection{Optimizer memory versus user memory}
+
+Figure~\ref{fig:memory} separates the two stores.
+\texttt{rsi\_sim.json} has \texttt{kind}=\texttt{optimizer} and holds records with root cause, rationale, predicted result, measured result, acceptance bit, and round context.
+It is written only after a candidate is measured.
+Empty, over-budget, unattributed, or leak rounds leave it unchanged.
+\texttt{rsi\_user\_memory.json} has \texttt{kind}=\texttt{user} and holds only text the user asked to keep.
+The stores refuse to overwrite each other if a path already contains the other kind.
+Inference attaches optional user memory and sets \texttt{session.rsi\_sim = None}: the optimizer store is not opened at chat time.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=5pt,minimum width=4.4cm,minimum height=2.1cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=yellow!14] (sim) {\textbf{rsi\_sim.json}\\kind=optimizer\\root cause / rationale\\predicted / measured\\written after measure};
+\node[box,fill=blue!10,right=0.8cm of sim] (user) {\textbf{rsi\_user\_memory.json}\\kind=user\\user-asked notes only\\no root-cause records};
+\node[box,fill=orange!12,minimum width=9.6cm,below=0.7cm of $(sim)!0.5!(user)$] (inf) {Inference: may load user memory; never opens optimizer SIM};
+\draw[arr,dashed] (sim) -- node[above,font=\scriptsize]{refuse mix} (user);
+\draw[arr] (user) -- (inf);
+\draw[arr,dashed] (sim) -- node[left,font=\scriptsize,pos=0.35]{not opened} (inf);
+\end{tikzpicture}
+\caption{Optimizer Self-Improvement Memory versus optional user memory. Selection never writes user memory; inference never reads SIM.}
+\label{fig:memory}
+\end{figure}
+
+\subsection{Inference freeze}
+
+Figure~\ref{fig:freeze} contrasts offline promotion with chat-time freeze.
+\texttt{attach\_rsi\_splice} loads the harness path (default H0), freezes a copy, optionally loads user memory, attaches the ordinary decode splice, and marks \texttt{session.rsi\_inference = "frozen-once"}.
+\texttt{run\_once} refuses to execute on a non-frozen harness.
+\texttt{select\_round} refuses to edit a frozen harness.
+Those two refusals are the concrete freeze discipline borrowed in spirit from \GUARD{}.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=4pt,minimum width=3.1cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=green!12] (off) {\textbf{Offline}\\rsi\_loop / select\_round\\may promote harness};
+\node[box,fill=orange!14,right=1.2cm of off] (chat) {\textbf{Chat --rsi}\\freeze(load\_harness)\\attach\_rsi\_splice\\one pass};
+\node[box,fill=gray!12,below=0.75cm of off] (no1) {cannot edit frozen harness};
+\node[box,fill=gray!12,below=0.75cm of chat] (no2) {cannot propose/select\\cannot open SIM};
+\draw[arr] (off) -- node[above]{accepted JSON} (chat);
+\draw[arr] (off) -- (no1);
+\draw[arr] (chat) -- (no2);
+\end{tikzpicture}
+\caption{Inference freeze versus offline promotion. The same harness type is editable offline and frozen at chat; the two modes are mutually exclusive.}
+\label{fig:freeze}
+\end{figure}
+
+\subsection{Promotion decision flowchart}
+
+Figure~\ref{fig:promotion} collects the acceptance cascade into one flowchart.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  dec/.style={draw,diamond,aspect=2.2,align=center,inner sep=1pt},
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=3pt},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=blue!8] (start) {proposal edits};
+\node[dec,below=0.35cm of start] (empty) {empty?};
+\node[dec,below=0.55cm of empty] (bud) {within\\budget?};
+\node[dec,below=0.55cm of bud] (attr) {all\\attributed?};
+\node[dec,below=0.55cm of attr] (leak) {leak\\free?};
+\node[box,fill=orange!12,below=0.45cm of leak] (apply) {apply + prune};
+\node[dec,below=0.5cm of apply] (greet) {greeting\\OK?};
+\node[dec,below=0.55cm of greet] (util) {utility/cost\\accept?};
+\node[box,fill=green!14,below=0.45cm of util] (acc) {accepted\\write --out + SIM};
+\node[box,fill=gray!16,right=1.5cm of bud] (rej) {unchanged\\(no promote)};
+\node[box,fill=yellow!14,right=1.5cm of greet] (meas) {measure + SIM\\reject reasons};
+\draw[arr] (start) -- (empty);
+\draw[arr] (empty) -- node[left]{no} (bud);
+\draw[arr] (empty.east) -| node[near start,above]{prune-only} (apply.east);
+\draw[arr] (bud) -- node[left]{yes} (attr);
+\draw[arr] (attr) -- node[left]{yes} (leak);
+\draw[arr] (leak) -- node[left]{yes} (apply);
+\draw[arr] (apply) -- (greet);
+\draw[arr] (greet) -- node[left]{yes} (util);
+\draw[arr] (util) -- node[left]{yes} (acc);
+\draw[arr] (bud) -- node[above]{no} (rej);
+\draw[arr] (attr.east) -- node[above]{no} (rej);
+\draw[arr] (leak.east) -- node[above]{no} (rej);
+\draw[arr] (greet) -- node[above]{no} (meas);
+\draw[arr] (util.east) -- node[above]{no} (meas);
+\end{tikzpicture}
+\caption{Promotion decision flowchart: attribution, decaying budget, leak review, greeting gate, and noise/cost utility. Reject-before-measure reasons leave SIM unchanged; measured rejects still append SIM.}
+\label{fig:promotion}
+\end{figure}
+
+\section{Implementation}
+\label{sec:impl}
+
+\subsection{Modules and scripts}
+
+PR~\#18 (title: ``Add default-off harness RSI for the Model N 0.2 preview''; squash merge SHA \texttt{43be5bc34127dbf2eed6e980f4034f145c221bda}; pre-merge head \texttt{2e0a9e5c}) added the following surface area:
+\begin{itemize}
+  \item \texttt{ncm\_iwsp\_gpt1/rsi\_harness.py} --- clause/harness dataclasses, load/dump/freeze, user memory store, greeting-worsening detector, \texttt{run\_once}, \texttt{attach\_rsi\_splice}.
+  \item \texttt{ncm\_iwsp\_gpt1/rsi\_loop.py} --- optimizer memory class; edit budget; leak review; \texttt{select\_round}; utility, cost, and prune helpers; CLI \texttt{main}.
+  \item \texttt{ncm\_iwsp\_gpt1/chat\_lmsplice.py} --- \texttt{--rsi}, \texttt{--rsi-harness}, \texttt{--rsi-sim}, \texttt{--rsi-user-memory}, and mode dispatch to \texttt{attach\_rsi\_splice}.
+  \item \texttt{configs/rsi\_harness\_h0.json} --- starting H0.
+  \item \texttt{scripts/rsi\_chat.sh} --- thin wrapper that execs \texttt{official\_chat.sh --rsi}.
+  \item \texttt{docs/rsi.md} and a short section in \texttt{docs/official\_chat.md}.
+  \item \texttt{tests/test\_rsi.py} --- ten CPU unit tests; no GPU and no frozen weight load.
+\end{itemize}
+Figure~\ref{fig:modules} maps those files.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=4pt,minimum width=2.7cm,minimum height=1.05cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=orange!14] (h) {rsi\_harness.py};
+\node[box,fill=orange!14,right=0.4cm of h] (l) {rsi\_loop.py};
+\node[box,fill=blue!10,right=0.4cm of l] (c) {chat\_lmsplice.py};
+\node[box,fill=green!10,below=0.55cm of h] (j) {rsi\_harness\_h0.json};
+\node[box,fill=green!10,below=0.55cm of l] (s) {rsi\_chat.sh};
+\node[box,fill=green!10,below=0.55cm of c] (t) {test\_rsi.py};
+\node[box,fill=gray!10,below=0.55cm of $(j)!0.5!(t)$] (d) {docs/rsi.md + official\_chat.md note};
+\draw[arr] (l) -- (h);
+\draw[arr] (c) -- (h);
+\draw[arr] (s) -- (c);
+\draw[arr] (j) -- (h);
+\draw[arr] (t) -- (h);
+\draw[arr] (t) -- (l);
+\end{tikzpicture}
+\caption{File-level module map for PR~\#18. Offline selection and chat attachment share harness types but not control flow.}
+\label{fig:modules}
+\end{figure}
+
+Merge timestamp on the squash commit is $2026$-$12$-$01$~$23$:$00$:$31$ Asia/Hong\_Kong.
+The diffstat at merge was nine paths touched with on the order of $1{,}160$ insertions.
+
+\subsection{Algorithmic sketch of \texttt{select\_round}}
+
+Algorithmically, \texttt{select\_round} takes a baseline harness, a proposal, the optimizer memory, optional user memory, a round index, and a noise band, and proceeds as follows.
+\begin{enumerate}
+  \item Refuse if \texttt{baseline.frozen}.
+  \item Snapshot user memory; any mutation during selection is a hard error.
+  \item If there are no edits, prune only; if the signature is unchanged, return \texttt{noop}; else measure.
+  \item If $|\mathrm{edits}| > B(r)$, return \texttt{budget} without measuring.
+  \item If any edit lacks attribution, return \texttt{unattributed}.
+  \item If leak review hits, return \texttt{leak}.
+  \item Apply edits or return \texttt{invalid}; prune; if signature unchanged, return \texttt{noop}.
+  \item Measure greeting/utility/cost; append SIM; return \texttt{accepted} or a measured reject reason.
+\end{enumerate}
+
+\subsection{Unit tests shipped with PR~\#18}
+
+\texttt{tests/test\_rsi.py} encodes the acceptance contract without loading weights:
+\begin{enumerate}
+  \item Official path unchanged when RSI is off; wrapper adds only \texttt{--rsi}; \texttt{MODEL\_NAME} stays \texttt{Model N 0.1}.
+  \item Enabling RSI loads/freeses a harness; \texttt{run\_once} matches official short social replies; unfrozen harnesses raise.
+  \item Leak review rejects hardcoded greeting examples and eval filenames/ids.
+  \item Worsened greeting regression is not promoted.
+  \item SIM stays separate from user memory, including kind-mismatch refusal on disk.
+  \item Cost and noise band block unpaid edits; utility drops outside the band are not promoted.
+  \item Unused clauses are pruned; over-budget edits are not measured.
+  \item Frozen harnesses are not revised at inference time.
+  \item Offline \texttt{main} reads a proposal file and keeps the stores apart; \texttt{--out} appears only on promotion.
+  \item Docs describe a default-off harness loop.
+\end{enumerate}
+
+\subsection{Worked acceptance examples}
+\label{sec:worked}
+
+The unit tests encode several concrete promotion and rejection stories that clarify the formulas above.
+An attributed \texttt{add} that introduces a new thinking clause with consumer \texttt{thinking}, that does not paste greeting gold strings, and that raises structural utility without unpaid length, can be accepted; SIM then stores the predicted utility delta beside the measured delta and the greeting score (often $1.0$ on H0).
+An \texttt{add} that only lengthens tool rules without a new live tool consumer is rejected with reason \texttt{cost} when $\Delta C>0$ and $\Delta U$ stays inside the band.
+Dropping a useful thinking clause so that $\Delta U$ falls outside the band is rejected with reason \texttt{noise}, even if greetings still match.
+Pastes that contain \texttt{qa.md}, a \texttt{tu-} case id, or the assembled status prompt are rejected as \texttt{leak} before measurement, so SIM does not grow.
+A clause that tells the harness to rewrite short social replies fails the greeting gate after measurement.
+
+These stories are behavioral contracts for the offline loop.
+They are not chat quality claims and they are not SIT scores.
+
+\subsection{Mapping Soft-HURT and freeze ideas into this codebase}
+\label{sec:guard-map}
+
+\GUARD{} discusses Soft-HURT-style non-regression and freezing a harness at evaluation time~\citep{zhang2026guard}.
+In this repository those ideas become two narrow mechanisms rather than a full regret controller.
+First, \texttt{\_greeting\_score} compares frozen \texttt{run\_once} outputs to \texttt{social\_reply} on a fixed four-prompt set; a strict drop blocks promotion with \texttt{greeting\_regression}.
+Second, \texttt{freeze} plus the mutual exclusions in \texttt{run\_once} and \texttt{select\_round} ensure that chat cannot revise the harness it is executing, and that offline selection cannot silently treat an inference artifact as editable.
+The preview does not grade itself with a free-form checklist, does not open \texttt{qa.md}, and does not claim Soft-HURT parity beyond those two operational borrowings.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=4pt,minimum width=2.45cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=blue!8] (u) {utility $\Delta U$\\tool names +\\consumer clauses};
+\node[box,fill=blue!8,right=0.35cm of u] (c) {cost $\Delta C$\\active word count};
+\node[box,fill=blue!8,right=0.35cm of c] (g) {greeting\\match fraction};
+\node[box,fill=orange!14,below=0.7cm of $(u)!0.5!(g)$,minimum width=8.2cm] (d) {decide: regression / noise / cost / accepted};
+\draw[arr] (u) -- (d);
+\draw[arr] (c) -- (d);
+\draw[arr] (g) -- (d);
+\end{tikzpicture}
+\caption{Measured quantities that enter promotion. Utility and cost are structural; greeting match is the only chat-adjacent hard gate, and it is limited to short social replies.}
+\label{fig:metrics}
+\end{figure}
+
+\subsection{H0 clause table}
+\label{sec:h0-table}
+
+Table~\ref{tab:h0} restates the shipped H0 clauses for readers who prefer a tabular inventory to Figure~\ref{fig:h0}.
+
+\begin{table}[t]
+\centering
+\caption{Starting harness H0 as shipped in \texttt{configs/rsi\_harness\_h0.json}.}
+\label{tab:h0}
+\smallskip
+\begin{tabular}{@{}llp{3.6cm}p{3.3cm}@{}}
+\toprule
+Id & Surface & Consumers & Role \\
+\midrule
+\texttt{thinking-scope} & \texttt{thinking\_prompt} & \texttt{thinking} & stop rules for short social / refusal / clarify \\
+\texttt{tool-default-off} & \texttt{tool\_rule} & four read-only tools & tools uncalled unless needed \\
+\texttt{memory-user-split} & \texttt{memory\_rule} & \texttt{user\_memory} & keep user notes apart from optimizer \\
+\texttt{planner-social} & \texttt{planner\_policy} & \texttt{planner} & keep official short social replies \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Evaluation status}
+\label{sec:eval}
+
+\subsection{Verified at merge (unit tests)}
+
+At the merge of PR~\#18, local pytest was reported as $355$ passed and $4$ skipped, and GitHub pytest checks succeeded.
+That figure is a whole-repository count at that commit, not a claim that $355$ tests are RSI-specific.
+The RSI-specific file contributes ten test functions listed above.
+This manuscript does not re-run the full suite as part of PDF compilation; the merge-time report is cited as status, not as a newly measured leaderboard.
+
+Later \texttt{main} added other preview modules and their tests.
+If a later total is needed, it must be verified independently on that revision; this paper does not invent one.
+
+\subsection{SIT inventory (not scored)}
+
+A $300$-case system-integration suite that includes RSI paths and official greeting hard gates was later written for the Tester handoff (Package~F in the Model~N~0.2 inventory language; also described as a $300$-case RSI-inclusive suite).
+Inventory is acknowledged.
+Stages~1--3 of live SIT execution are \emph{not} claimed here.
+No package score, pass rate, or stage verdict is reported, because those runs are not independently verified for this manuscript.
+The inventory is still useful: it fixes that the Tester handoff should place RSI paths and official greeting hard gates in the same $300$-case suite, and it reminds readers that ``cases written'' must not be misread as ``stages completed.''
+
+\subsection{What is deliberately not measured here}
+
+\begin{itemize}
+  \item No claim that harness \RSI{} improves official chat quality.
+  \item No official ``How are you?'' result attributed to \Mnt{} chat (the sibling generator paper likewise refuses that claim when no dialogue-format official $0.2$ chat checkpoint is present).
+  \item No reproduction of \RRSI{}/\GUARD{}/\SIM{}/Dream-RSI/Harness$^2$ published task scores.
+  \item No GPU throughput, hardware, or machine-local path reporting.
+\end{itemize}
+
+\section{Risks, limitations, and non-goals}
+\label{sec:limits}
+
+\paragraph{Non-goals.}
+Harness \RSI{} does not train; does not write official splice deploy artifacts; does not upload model weights; does not retitle \texttt{MODEL\_NAME}; does not turn itself on inside \texttt{official\_chat.sh}; does not use the $1.1$B planner as proposer/critic; does not call an external stronger model API; and does not treat structural utility as a chat benchmark.
+
+\paragraph{Risks that the gates target.}
+Evaluation leakage into harness text, unpaid harness growth, unattributed edits, greeting regressions, and mixing optimizer notes with user notes are the failure modes the first path encodes as hard refusals.
+
+\paragraph{Limitations.}
+Structural utility is a coarse proxy.
+The greeting gate covers only short social replies already recognized by \texttt{social\_reply}; it is not a general capability eval.
+Offline proposals are recorded files, so autonomy is bounded by whoever writes those files.
+Deferred methods may address open-world multi-rollout search or dream replay later; they are absent now.
+
+\section{Consistency checks against \texttt{docs/rsi.md}}
+\label{sec:doc-consistency}
+
+The claims in Sections~\ref{sec:method}--\ref{sec:impl} were written against the repository document \texttt{docs/rsi.md} and the implementation modules, not against memory of an earlier chat turn.
+In particular, the document states that \texttt{MODEL\_NAME} stays \texttt{Model N 0.1}; that \texttt{official\_chat.sh} does not pass \texttt{--rsi}; that editable surfaces are thinking clauses, tool rules, user-memory rules, and planner-side policy text; that offline \texttt{rsi\_loop} reads one recorded proposal; that the edit cap starts at two and decays to one; that leak review rejects evaluation filenames, \texttt{tu-} case ids, and official short-greeting examples; that unused clauses are pruned; that noise band and cost govern unpaid growth; that structural utility is not a chat score; that \texttt{rsi\_sim.json} and \texttt{rsi\_user\_memory.json} refuse to mix kinds; that inference does not open the optimizer store; that the greeting gate uses official short social replies compared with \texttt{social\_reply}; and that \texttt{scripts/rsi\_chat.sh} freezes and runs once without starting propose/select.
+Where this paper adds diagrams and algorithms, they are expansions of that contract, not a second contract.
+
+\section{Relation to other default-off previews}
+\label{sec:other-previews}
+
+Skills, memory, planner LoRA/GRPO, Infini-attention, and interpretability are sibling default-off previews on the same \texttt{main}.
+Composition with RSI is intentionally thin: chat mode dispatch treats RSI as its own splice mode; skills do not become an RSI orchestrator; user \texttt{--memory} is a separate flag from RSI user-memory paths; optimizer SIM is not the long-term memory module.
+Evo remains \Mnth{} scope.
+This paper does not re-specify those modules.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+Harness \RSI{} for \sys{} is a default-off, reversible, inference-side preview that edits an outer harness file under a sparse propose/select discipline, a leak filter, a noise/cost rule, an optimizer memory store, and a short-greeting hard gate, then freezes that harness for a single chat pass.
+It is not official chat, not the adopted \Mnt{} generator, not iWSP weight writing, and not a training loop.
+PR~\#18 placed the mechanism in repository \texttt{main} behind \texttt{--rsi}.
+What remains open is live SIT scoring and any separately authorized second path among the deferred methods.
+
+\section*{Availability}
+\label{sec:availability}
+
+Source for \sys{} is \url{https://github.com/nicholashui/ncm-iwsp-gpt1}.
+Pull request~\#18 is \url{https://github.com/nicholashui/ncm-iwsp-gpt1/pull/18}.
+Upstream \NCM{} research code is \url{https://github.com/HazyResearch/ncm}~\citep{kumbong2026ncm}.
+This manuscript does not upload weights, retarget official chat, or modify the Model~N~0.1 or Model~N~0.2 paper directories.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+\section{Harness schema}
+\label{app:schema}
+
+\begin{verbatim}
+{
+  "name": "h0",
+  "frozen": false,
+  "clauses": [
+    {
+      "id": "thinking-scope",
+      "surface": "thinking_prompt",
+      "text": "...",
+      "used_by": ["thinking"],
+      "active": true
+    }
+  ]
+}
+\end{verbatim}
+Surfaces are exactly \texttt{thinking\_prompt}, \texttt{tool\_rule}, \texttt{memory\_rule}, and \texttt{planner\_policy}.
+Proposal edits use \texttt{op} in \{\texttt{add},\texttt{replace},\texttt{drop}\} plus \texttt{attribution}.
+
+\section{Command examples}
+\label{app:commands}
+
+\begin{verbatim}
+# offline promote-or-hold
+python -m ncm_iwsp_gpt1.rsi_loop \
+  --harness configs/rsi_harness_h0.json \
+  --proposal proposal.json \
+  --sim rsi_sim.json \
+  --user-memory rsi_user_memory.json \
+  --out harness_next.json
+
+# inference preview (does not propose)
+scripts/rsi_chat.sh --prompt "What is a short way to boil an egg?"
+\end{verbatim}
+
+\section{Pull request list (RSI-adjacent)}
+\label{app:prs}
+
+\begin{itemize}
+  \item \#18 \texttt{43be5bc} --- default-off harness RSI (this paper).
+  \item Adjacent previews on later \texttt{main} (not re-specified here): skills, memory, planner LoRA/GRPO, Infini, interpretability.
+\end{itemize}
+
+\section{Failure modes and reasons}
+\label{app:reasons}
+
+\begin{table}[h]
+\centering
+\caption{Selection reasons returned by the offline loop.}
+\label{tab:reasons}
+\smallskip
+\begin{tabular}{@{}ll@{}}
+\toprule
+Reason & Meaning \\
+\midrule
+\texttt{noop} & signature unchanged after prune/apply \\
+\texttt{budget} & too many edits for $B(r)$ \\
+\texttt{unattributed} & missing attribution string \\
+\texttt{leak} & eval/greeting contamination in edit text \\
+\texttt{invalid} & bad op/surface/id \\
+\texttt{greeting\_regression} & short social match rate fell \\
+\texttt{noise} & utility change inside/against band without pay-off \\
+\texttt{cost} & longer harness without utility beyond band \\
+\texttt{accepted} & promote; write \texttt{--out} if requested \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\section{Verified social golds used by the gate}
+\label{app:golds}
+
+The greeting gate and \texttt{run\_once} tests rely on \texttt{social\_act}/\texttt{social\_reply} from \texttt{reply\_policy.py}.
+Verified mappings used in this paper include:
+\begin{itemize}
+  \item \texttt{Hi} / \texttt{Hello} $\rightarrow$ act \texttt{greeting} $\rightarrow$ \texttt{Hello.}
+  \item \texttt{How are you?} $\rightarrow$ act \texttt{wellbeing} $\rightarrow$ \texttt{I'm doing well, thanks for asking.}
+  \item \texttt{Thanks} $\rightarrow$ act \texttt{thanks} $\rightarrow$ \texttt{You're welcome.}
+  \item \texttt{Goodbye} $\rightarrow$ act \texttt{goodbye} $\rightarrow$ \texttt{Goodbye. Take care.}
+\end{itemize}
+No additional official gold strings are invented here.
+
+\end{document}

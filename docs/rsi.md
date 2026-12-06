@@ -49,3 +49,5 @@ At inference the accepted harness is frozen and run once. `scripts/rsi_chat.sh` 
 ```bash
 scripts/rsi_chat.sh --prompt "What is a short way to boil an egg?"
 ```
+
+Detailed papers for this default-off harness RSI preview: [`papers/rsi/`](../papers/rsi/) (English) and [`papers/rsi-zh/`](../papers/rsi-zh/) (Traditional Chinese). They are not the Model N 0.2 OpenWebText generator overview paper. RSI is not official chat.
