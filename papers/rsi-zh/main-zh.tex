@@ -1,0 +1,814 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[letterpaper,margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,backgrounds,shapes.geometric,shapes.multipart}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{natbib}
+\usepackage{xcolor}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{placeins}
+\usepackage{fontspec}
+\usepackage{xeCJK}
+\usepackage{microtype}
+\usepackage{indentfirst}
+\usepackage{float}
+\usepackage[hidelinks,unicode,pdfencoding=auto]{hyperref}
+\usepackage{url}
+\setlength{\emergencystretch}{3em}
+
+\setmainfont{Latin Modern Roman}
+\setmonofont{Latin Modern Mono}
+\setsansfont{Latin Modern Sans}
+\setCJKmainfont{Noto Serif CJK TC}[
+  BoldFont={Noto Serif CJK TC Bold},
+  ItalicFont={Noto Serif CJK TC},
+  ItalicFeatures={FakeSlant=0.2},
+  BoldItalicFont={Noto Serif CJK TC Bold},
+  BoldItalicFeatures={FakeSlant=0.2}
+]
+\setCJKsansfont{Noto Sans CJK TC}[BoldFont={Noto Sans CJK TC Bold}]
+\setCJKmonofont{Noto Sans Mono CJK TC}[BoldFont={Noto Sans Mono CJK TC Bold}]
+
+\hypersetup{
+  pdftitle={NCM-iWSP-GPT1 的套件級 RSI：Model N 0.2 預設關閉的推論側預覽路徑},
+  pdfauthor={Nicholas Hui}
+}
+
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.25em,topsep=0.3em}
+\setlist[enumerate]{leftmargin=1.4em,itemsep=0.25em,topsep=0.3em}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{1.2em}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\renewcommand{\refname}{參考文獻}
+\renewcommand{\abstractname}{摘要}
+\renewcommand{\figurename}{圖}
+\renewcommand{\tablename}{表}
+\renewcommand{\appendixname}{附錄}
+
+\newcommand{\NCM}{NCM}
+\newcommand{\sys}{NCM-iWSP-GPT1}
+\newcommand{\Mn}{Model~N~0.1}
+\newcommand{\Mnt}{Model~N~0.2}
+\newcommand{\Mnth}{Model~N~0.3}
+\newcommand{\RSI}{RSI}
+\newcommand{\RRSI}{RRSI}
+\newcommand{\SIM}{SIM}
+\newcommand{\GUARD}{GUARD}
+
+\title{\textbf{NCM-iWSP-GPT1 的套件級 RSI}：\\[0.25em]
+Model~N~0.2 預設關閉的推論側預覽路徑\\[0.55em]
+{\large Harness RSI for NCM-iWSP-GPT1:\\[0.15em]
+A Default-Off Inference-Side Preview Path for Model~N~0.2}}
+\author{Nicholas Hui}
+\date{2026年12月}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+本文完整說明 \sys{} 作為 \Mnt{} 推論側介面所交付的套件級遞迴自我改進（harness-level recursive self-improvement, \RSI{}）預覽。
+本文\emph{不是}正式 \Mnt{} OpenWebText 生成器檢查點的第二份總論；該生成器敘事屬於姊妹篇 Model~N~0.2 詳細稿。
+正式可讀對話仍是凍結的 \Mn{} 解碼端拼接路徑：前綴頭、凍結 \texttt{ssunroll2} generate、向量量化解碼、TinyLlama~1.1B Chat 規劃器拼接，以及 \texttt{slice\_reply}。
+套件顯示字串 \texttt{MODEL\_NAME} 維持字面 \texttt{Model N 0.1}。
+\texttt{scripts/official\_chat.sh} 不傳入 \texttt{--rsi}，並維持溫度~$0$。
+套件級 \RSI{} 是可逆、預設關閉的模組：它只改外層套件檔（thinking 條款、工具規則、可選使用者記憶規則、規劃器側政策文本），不寫入生成器／前綴頭／分詞器／VQ／規劃器權重，不做訓練，也不呼叫較強外部模型擔任提出者或批評者。
+第一條路借自 \RRSI{}~\citep{xia2026rrsi} 的稀疏提出／選擇、洩漏審查、雜訊帶、成本與修剪；借自 \SIM{}~\citep{yu2026sim} 的優化器側自我改進記憶；借自 \GUARD{}~\citep{zhang2026guard} 的 Soft-HURT 風格非回歸問候閘門與測試／推論時凍結套件。
+Dream-RSI 樹狀重播~\citep{zheng2026dreamrsi}、Harness$^2$ 多 rollout 開放世界 RSI~\citep{xu2026harness2}、iWSP 權重寫入~\citep{mehta2026iwsp}、訓練期自我資料，以及與規劃器 LoRA／GRPO 綁定，均暫緩。
+我們依序說明 H0 套件、離線迴圈 \texttt{python -m ncm\_iwsp\_gpt1.rsi\_loop}、推論包裝 \texttt{scripts/rsi\_chat.sh}、PR~\#18（squash 合併 \texttt{43be5bc}）引入的檔案級模組、\texttt{tests/test\_rsi.py} 的十項 CPU 單元測試，以及已盤點但未計分的 Package~F／300 案 SIT 套件。
+PR~\#18 合併時，本地 pytest 報告為 $355$ passed、$4$ skipped，且 GitHub pytest 檢查通過；之後的 \texttt{main} 另增其他預覽測試，故本文不把後續總數重報為單一 RSI 數字。
+本文不主張任何現場 SIT 分數、不主張階段 1--3 已開跑，也不主張套件級 \RSI{} 提升了正式對話品質。
+\end{abstract}
+
+\section{引言}
+\label{sec:intro}
+
+圍繞凍結骨幹的\emph{代理套件}（prompts、控制流程、工具、記憶規則與上下文管理）之遞迴自我改進，已與權重訓練形成獨立研究線~\citep{xia2026rrsi,xu2026harness2,yu2026sim,zhang2026guard,zheng2026dreamrsi}。
+此區分對 \sys{} 至關重要。
+倉庫 \texttt{nicholashui/ncm-iwsp-gpt1} 不是梯度路線 \texttt{nicholashui/ncm-gpt1}。
+正式可讀 Assistant 回覆並非由 \NCM{} 生成器做因果下一標記延續~\citep{kumbong2026ncm,radford2018gpt,radford2019gpt2}，而是在殘差碼生成與 VQ 解碼之後，以 TinyLlama-1.1B-Chat-v1.0 為規劃器做解碼端拼接~\citep{zhang2024tinyllama}。
+iWSP~\citep{mehta2026iwsp} 啟發「以程式寫權重、不做反向傳播」的路徑，但那不是此處採用的第一條 \RSI{} 路。
+
+圖~\ref{fig:scope} 標明全文不得坍縮的範圍圖。
+正式 \Mn{} 對話、正式 \Mnt{}（姊妹篇所採納的 OpenWebText 生成器檢查點）、同倉庫中預設關閉的套件級 \RSI{} 預覽，以及 \Mnth{}（Evo）是四個不同方框；混為一談是範疇錯誤。
+套件級 \RSI{} 只落在預覽方框：新的推論側元件、可逆、旗標閘控，且排除於 \texttt{official\_chat.sh}。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=6pt,minimum width=3.45cm,minimum height=1.7cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=blue!8] (n01) {\textbf{正式 Model N 0.1}\\凍結生成器 +\\前綴頭 + 分詞器\\+ 解碼端拼接對話};
+\node[box,fill=green!12,right=0.5cm of n01] (n02) {\textbf{正式 Model N 0.2}\\已採納 OpenWebText\\生成器檢查點\\（姊妹篇；非 RSI）};
+\node[box,fill=orange!18,right=0.5cm of n02] (rsi) {\textbf{預設關閉的 RSI 預覽}\\套件檔編輯\\離線提出／選擇\\對話時凍結一次\\PR \#18 \texttt{43be5bc}};
+\node[box,fill=gray!15,below=0.9cm of $(n01)!0.5!(rsi)$] (n03) {\textbf{暫緩／範圍外}\\Dream-RSI、Harness$^2$、\\iWSP 權重寫入、訓練、\\Evo（\Mnth{}）、HF 上傳};
+\draw[arr] (n01) -- node[above,font=\scriptsize]{凍結} (n02);
+\draw[arr,dashed] (n02) -- node[above,font=\scriptsize]{同倉庫，旗標關} (rsi);
+\draw[arr,dashed] (rsi) -- node[right,font=\scriptsize,pos=0.4]{非第一條路} (n03);
+\end{tikzpicture}
+\caption{本文使用的範圍圖。正式 \Mnt{} 指他處記載的已採納生成器檢查點。套件級 \RSI{} 是同倉庫中預設關閉的預覽，不是正式對話，也不是已採納生成器權重。}
+\label{fig:scope}
+\end{figure}
+
+本文貢獻如下。
+\begin{enumerate}
+  \item 精確定義 \sys{} 的套件級 \RSI{}：可改面、凍結面、離線提出／選擇對推論凍結，以及與 \texttt{MODEL\_NAME}、\texttt{official\_chat.sh} 的預設關閉契約。
+  \item 完整方法說明：H0、歸因與衰減編輯預算、洩漏審查、結構效用與成本、優化器 \SIM{} 與使用者記憶、短問候硬閘門，以及晉升理由。
+  \item PR~\#18 的檔案級實作圖（\texttt{rsi\_harness.py}、\texttt{rsi\_loop.py}、對話掛鉤、H0 JSON、包裝腳本、文件與測試），並以完整句子陳述演算法。
+  \item 評估現況：報告已核對的單元測試意圖與已盤點 SIT 案例，但不編造現場分數。
+  \item 明確的暫緩方法圖：為何 Dream-RSI、Harness$^2$、iWSP 權重寫入、訓練期自我資料與 RL 綁定不是第一條路。
+\end{enumerate}
+
+\section{相關工作}
+\label{sec:related}
+
+\paragraph{下一概念建模與正式對話。}
+\citet{kumbong2026ncm} 提出 \NCM{}：在多尺度 VQ 堆疊上由粗至細生成殘差碼~\citep{vandenoord2017vqvae,zeghidour2021soundstream,tian2024var}。
+\sys{} 以 GPT-2 BPE~\citep{radford2019gpt2} 實作 \NCM{} 寬度堆疊，並以解碼端規劃器拼接產生可讀對話~\citep{zhang2024tinyllama}。
+該對話路徑是本預覽所包裝的基底；套件級 \RSI{} 不會把它改寫成因果標記 LM。
+
+\paragraph{iWSP 與權重空間編程。}
+iWSP 讓代理以程式寫入權重或特徵，並在不對所寫參數做梯度更新的前提下評估~\citep{mehta2026iwsp}。
+相關評論質疑：當代理無梯度寫權重時，Transformer 是否仍是最合適目標~\citep{ok2026wsp}。
+在本專案中，受 iWSP 啟發的殘差寫入對歷史對話嘗試很重要，但成功的正式路徑是解碼端拼接。
+套件級 \RSI{} 刻意\emph{不}把 iWSP 權重寫入面當作第一條路。
+
+\paragraph{RRSI（主要借鏡）。}
+\citet{xia2026rrsi} 研究圍繞凍結骨幹的代理套件正則化遞迴自我改進：對套件元件做迭代提出／選擇，並以正則化抑制脆弱特化。
+本預覽自 \RRSI{} 借入稀疏編輯紀律、對評估污染的洩漏式拒絕、與成本約束配對的雜訊帶，以及修剪無用條款。
+本文不主張重現完整 \RRSI{} 實驗堆疊、多任務套件搜尋，或任何已發表的 \RRSI{} 排行數字。
+
+\paragraph{Dream-RSI（暫緩）。}
+\citet{zheng2026dreamrsi} 使探索可程式化，並以歷史發現樹作為夢境模擬器以取得離策略回饋。
+該樹狀重播／演化世界路徑於此暫緩：第一條路是每輪讀一份已記錄提案檔，而非在發現樹上做夢境模擬。
+
+\paragraph{Harness$^2$（暫緩）。}
+\citet{xu2026harness2} 研究開放世界設定下帶多 rollout 結構的遞迴套件化。
+以多 rollout 為先的開放世界 RSI 不是本倉庫預覽的第一條路。
+
+\paragraph{SIM（優化器記憶）。}
+\citet{yu2026sim} 主張：當策略或基準改變時，套件優化需要記住「為何改」與「量到什麼」。
+本預覽採用優化器側儲存（\texttt{rsi\_sim.json}，\texttt{kind}=\texttt{optimizer}），在候選被測量後記錄根因、理由、預測結果與實測結果。
+該儲存與任何使用者面向緩衝區分離，且推論時不開啟。
+
+\paragraph{GUARD（非回歸與凍結）。}
+\citet{zhang2026guard} 以 regret 導引與 Soft-HURT 風格非回歸思維穩定 RSI。
+本預覽取兩項操作想法：對正式短社交回覆設硬晉升閘門，以及在測試／推論時凍結套件，使對話不開啟新的提出／選擇輪。
+本文不實作完整 \GUARD{} regret 裝置，也不以自評清單取代拼接路徑評估。
+
+\paragraph{相鄰預設關閉預覽（非本文主題）。}
+解碼端 skills、使用者面向長期記憶、規劃器 LoRA 與自訂 GRPO 風格迴圈、Infini-attention 訓練，以及多層概念可解釋性，皆為同倉庫 \texttt{main} 上的其他預設關閉預覽。
+第~\ref{sec:other-previews}~節僅作短組合說明，不在此重導。
+
+\section{預備知識}
+\label{sec:prelim}
+
+\subsection{正式可讀對話路徑}
+
+正式可讀對話是五段解碼端路徑
+\begin{equation}
+\begin{aligned}
+  &\text{前綴頭}
+  \rightarrow
+  \text{凍結 \texttt{ssunroll2} generate}
+  \rightarrow
+  \text{VQ 解碼} \\
+  &\quad\rightarrow
+  \text{解碼端拼接（TinyLlama 1.1B Chat）}
+  \rightarrow
+  \texttt{slice\_reply}.
+\end{aligned}
+\end{equation}
+殘差碼填滿 $512$ 標記視窗；規劃器在拼接協定下把 Assistant 正文寫入該解碼視窗。
+即使同一二進位存在 Model~N~0.2 預覽旗標，\texttt{MODEL\_NAME} 仍為 \texttt{Model N 0.1}。
+\texttt{scripts/official\_chat.sh} 以溫度~$0$ 執行該路徑，且不傳入 \texttt{--rsi}、\texttt{--thinking}、\texttt{--tools}、\texttt{--skills}、\texttt{--memory} 或 Infini 旗標。
+
+\subsection{預設關閉契約}
+
+圖~\ref{fig:chat-vs-rsi} 對照正式包裝與可選 RSI 包裝。
+\texttt{scripts/rsi\_chat.sh} 只在 \texttt{official\_chat.sh} 前加上 \texttt{--rsi}。
+旗標關閉時，行為即正式解碼端路徑。
+旗標開啟時，對話載入套件 JSON、凍結副本、在該凍結套件下掛上解碼拼接，並單次通過。
+對話不做訓練、不呼叫 \texttt{rsi\_loop}，也不開啟優化器儲存。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=5pt,minimum height=0.85cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=blue!8,minimum width=3.8cm] (off) {\textbf{scripts/official\_chat.sh}\\溫度 0；無預覽旗標};
+\node[box,fill=blue!4,minimum width=7.6cm,below=0.55cm of off] (path) {前綴頭 $\to$ 凍結 generate $\to$ VQ 解碼 $\to$ TinyLlama 拼接 $\to$ slice\_reply};
+\node[box,fill=orange!16,minimum width=3.8cm,right=1.4cm of off] (rsi) {\textbf{scripts/rsi\_chat.sh}\\僅加上 \texttt{--rsi}};
+\node[box,fill=orange!10,minimum width=7.6cm,below=0.55cm of rsi] (rpath) {載入套件 $\to$ 凍結 $\to$ 掛上解碼拼接\\$\to$ 凍結單次通過（不做提出／選擇）};
+\draw[arr] (off) -- (path);
+\draw[arr] (rsi) -- (rpath);
+\draw[arr,dashed] (off) -- node[above,font=\tiny]{包裝} (rsi);
+\end{tikzpicture}
+\caption{正式對話與 \texttt{--rsi} 包裝。該包裝不重新命名發行版，也不開啟離線提出／選擇輪。}
+\label{fig:chat-vs-rsi}
+\end{figure}
+
+\subsection{此處「套件」的含義}
+
+套件是條款組成的 JSON 文件。
+每條條款有識別碼、屬於
+\[
+\{\texttt{thinking\_prompt},\ \texttt{tool\_rule},\ \texttt{memory\_rule},\ \texttt{planner\_policy}\}
+\]
+之一的表面、正文、\texttt{used\_by} 消費者列表，以及 \texttt{active} 旗標。
+推論時凍結已載入套件，使對話無法就地突變。
+離線選擇拒絕編輯已標記為凍結的套件：凍結套件是推論產物。
+
+\section{設計理據}
+\label{sec:design}
+
+授權第一條路的設計摘要在寫碼前固定了若干約束。
+\begin{itemize}
+  \item \textbf{倉庫邊界。}工作落在 \texttt{nicholashui/ncm-iwsp-gpt1}，而非梯度路線 \texttt{ncm-gpt1}。
+  \item \textbf{可逆且預設關閉。}新開關與腳本須對齊 \texttt{thinking\_chat.sh}／\texttt{tool\_chat.sh} 風格。正式腳本保持不動。
+  \item \textbf{只改可改面。}thinking 條款、工具規則、使用者記憶規則、規劃器政策文本。殘差碼、已封存視窗、$512$ 格對齊與所有列出的權重皆在外。
+  \item \textbf{無外部前沿提出者／批評者。}編輯來自已記錄 JSON 提案。$1.1$B 規劃器不是提出者或批評者。
+  \item \textbf{本模組不做訓練。}包含規劃器 LoRA。不寫 Hugging Face。不寫正式拼接部署。
+  \item \textbf{硬問候閘門。}若套件編輯使正式短社交回覆變差，不得晉升。
+  \item \textbf{暫緩替代方案。}Dream-RSI、Harness$^2$ 多 rollout、iWSP 權重寫入與 RL 綁定明確不是第一條路。
+\end{itemize}
+
+圖~\ref{fig:surfaces} 畫出可改外層表面與凍結權重堆疊。
+圖~\ref{fig:deferred} 總結第一條路方法與暫緩方法。
+
+這些約束合起來，把「自我改進」收成一套可離線重放、可在 CPU 上用單元測試鎖定的契約，而不是開放式的線上自我改寫。
+提出／選擇的輸入是已記錄提案，輸出是要麼晉升後的套件 JSON，要麼明確理由下的保留基線；對話路徑只消費凍結後的結果。
+如此一來，正式短問候回歸、評估題洩漏與優化器／使用者記憶混用，都變成可指出檔名與函式的拒絕，而不是事後難以歸因的行為漂移。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=5pt},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=orange!14,minimum width=4.2cm,minimum height=2.6cm] (edit) {\textbf{可改套件表面}\\thinking\_prompt\\tool\_rule\\memory\_rule\\planner\_policy};
+\node[box,fill=gray!12,minimum width=4.6cm,minimum height=2.6cm,right=1.1cm of edit] (froz) {\textbf{表面之外}\\生成器／前綴頭權重\\分詞器／VQ 表\\規劃器權重\\殘差碼／封存視窗\\512 格對齊};
+\node[box,fill=blue!8,minimum width=10.0cm,below=0.7cm of $(edit)!0.5!(froz)$] (exec) {對話時的凍結執行器：在凍結套件副本下的 Model N 解碼端拼接};
+\draw[arr,dashed] (edit) -- node[above,font=\scriptsize]{不寫入} (froz);
+\draw[arr] (edit) -- (exec);
+\draw[arr] (froz) -- (exec);
+\end{tikzpicture}
+\caption{可改套件表面對凍結權重與殘差幾何。套件級 \RSI{} 只修訂左側方框。}
+\label{fig:surfaces}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=left,inner sep=5pt,text width=3.55cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=green!12] (first) {\textbf{第一條路（已交付）}\\稀疏提出／選擇\\洩漏審查\\雜訊帶 + 成本\\修剪無用條款\\優化器 SIM 儲存\\問候硬閘門\\推論時凍結};
+\node[box,fill=gray!14,right=0.55cm of first] (def) {\textbf{暫緩}\\Dream-RSI 樹狀重播\\Harness$^2$ 多 rollout\\iWSP 權重寫入\\訓練期自我資料\\RL／規劃器-LoRA 綁定\\外部前沿 API\\以自評清單當對話評估};
+\node[box,fill=blue!8,text width=7.7cm,below=0.55cm of $(first)!0.5!(def)$] (why) {理由：維持可逆、可在 CPU 上測試、預設關閉的套件迴圈，避免悄然變成訓練、權重寫入或正式對話污染。};
+\draw[arr] (first) -- (why);
+\draw[arr,dashed] (def) -- (why);
+\end{tikzpicture}
+\caption{第一條路方法對暫緩方法。暫緩項目若日後另獲授權可能回歸；PR~\#18 不主張已實作它們。}
+\label{fig:deferred}
+\end{figure}
+
+\section{方法}
+\label{sec:method}
+
+\subsection{起始套件 H0}
+
+起始套件 \texttt{configs/rsi\_harness\_h0.json} 名稱為 \texttt{h0}，磁碟上未凍結。
+它交付四條作用中條款，每面一條：
+\begin{itemize}
+  \item \texttt{thinking-scope}（\texttt{thinking\_prompt}，消費者 \texttt{thinking}）：短社交輪、拒答或澄清問句的概念階段停止規則。
+  \item \texttt{tool-default-off}（\texttt{tool\_rule}，消費者 \texttt{web\_search}、\texttt{fetch\_url}、\texttt{calculator}、\texttt{current\_datetime}）：唯讀工具除非該輪需要否則不呼叫。
+  \item \texttt{memory-user-split}（\texttt{memory\_rule}，消費者 \texttt{user\_memory}）：使用者記憶只保存使用者要求保留的輪次；優化器筆記分開存放。
+  \item \texttt{planner-social}（\texttt{planner\_policy}，消費者 \texttt{planner}）：問候、致謝或告別維持正式短社交回覆。
+\end{itemize}
+圖~\ref{fig:h0} 顯示四面配置。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=4pt,minimum width=2.55cm,minimum height=1.35cm}
+]
+\node[box,fill=orange!12] (t) {\textbf{thinking\_prompt}\\thinking-scope};
+\node[box,fill=orange!12,right=0.35cm of t] (u) {\textbf{tool\_rule}\\tool-default-off};
+\node[box,fill=orange!12,right=0.35cm of u] (m) {\textbf{memory\_rule}\\memory-user-split};
+\node[box,fill=orange!12,right=0.35cm of m] (p) {\textbf{planner\_policy}\\planner-social};
+\node[draw,rounded corners=2pt,fit=(t)(u)(m)(p),inner sep=8pt,label=above:{\footnotesize H0 套件 JSON（磁碟上可編輯）}] {};
+\end{tikzpicture}
+\caption{依表面列出的 H0 條款清單。每條帶有結構效用與修剪會查閱的 \texttt{used\_by} 消費者。}
+\label{fig:h0}
+\end{figure}
+
+\subsection{離線提出／選擇迴圈}
+
+離線選擇是唯一可晉升新套件之處。
+入口為
+\begin{verbatim}
+python -m ncm_iwsp_gpt1.rsi_loop \
+  --harness configs/rsi_harness_h0.json \
+  --proposal proposal.json \
+  --sim rsi_sim.json \
+  --user-memory rsi_user_memory.json \
+  --out harness_next.json
+\end{verbatim}
+僅在晉升時寫入 \texttt{--out}。
+圖~\ref{fig:offline-loop} 顯示一輪流程。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=4pt,minimum width=2.3cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=blue!8] (h) {基線\\套件};
+\node[box,fill=blue!8,right=0.45cm of h] (p) {已記錄\\提案 JSON};
+\node[box,fill=orange!14,right=0.45cm of p] (s) {select\_round};
+\node[box,fill=green!12,below right=0.7cm and -0.2cm of s] (ok) {晉升\\寫入 --out};
+\node[box,fill=gray!14,below left=0.7cm and -0.2cm of s] (no) {保留 H0\\不寫 --out};
+\node[box,fill=yellow!12,right=1.6cm of s] (sim) {若已測量\\附加 SIM};
+\draw[arr] (h) -- (s);
+\draw[arr] (p) -- (s);
+\draw[arr] (s) -- (ok);
+\draw[arr] (s) -- (no);
+\draw[arr] (s) -- (sim);
+\end{tikzpicture}
+\caption{離線提出／選擇。對話永不進入此迴圈。空、超預算、未歸因或洩漏輪次不改優化器儲存；已測量候選無論接受或拒絕都會附加 SIM 紀錄。}
+\label{fig:offline-loop}
+\end{figure}
+
+令 $r$ 為輪次索引，$B(r)=\max(1,2-r)$ 為衰減編輯預算（初始上限二，下限一）。
+提案攜帶編輯列表。
+每筆編輯須含非空字串 \texttt{attribution}；否則該輪不變，理由為 \texttt{unattributed}。
+若編輯數超過 $B(r)$，理由為 \texttt{budget}，且不測量候選。
+支援的操作為對條款識別碼的 \texttt{add}、\texttt{replace}、\texttt{drop}。
+未知表面或缺失識別碼得到理由 \texttt{invalid}。
+
+\subsection{洩漏審查}
+
+套用前，每筆編輯正文經 \texttt{review\_leaks} 掃描。
+命中包含評估檔名 \texttt{qa.md}、符合 \texttt{tu-\textbackslash d+} 的案例識別碼、以三個標記「How」「are」「you?」組裝的狀態提示，以及把 \texttt{social\_reply} 對已識別行為回傳的正式短社交回覆原文貼進套件。
+洩漏以理由 \texttt{leak} 中止該輪，不測量也不寫 SIM。
+這是污染控制，不是對話品質指標。
+
+\subsection{修剪、效用與成本}
+
+候選套用後（或空編輯的僅修剪路徑），沒有已知消費者的條款會被修剪。
+已知消費者為作用中工具名
+\[
+\{\texttt{calculator},\ \texttt{current\_datetime},\ \texttt{fetch\_url},\ \texttt{web\_search}\}
+\]
+以及 \texttt{thinking}、\texttt{planner}、\texttt{user\_memory}。
+
+結構效用計算作用中 \texttt{tool\_rule} 條款所引用的作用中工具名，並計算其他至少命名一個已知消費者的作用中條款。
+它刻意\emph{不是}對話分數，也\emph{不是}自評清單。
+成本是作用中條款正文的字數。
+令 $\Delta U$ 為相對基線的效用增益，$\Delta C$ 為成本差，$\beta$ 為雜訊帶（CLI 預設 $0$）。
+接受邏輯為：
+\begin{align}
+  &\text{若問候分數下降:} && \texttt{greeting\_regression}, \nonumber\\
+  &\text{否則若 }\Delta U < -\beta: && \texttt{noise}, \nonumber\\
+  &\text{否則若 }\Delta C>0 \land \Delta U\le \beta: && \texttt{cost}, \nonumber\\
+  &\text{否則若 }\Delta U\le \beta \land \Delta C\ge 0: && \texttt{noise}, \nonumber\\
+  &\text{否則:} && \texttt{accepted}. \nonumber
+\end{align}
+換言之：帶內增益不能為更長套件買單；帶外結構效用下降不得晉升。
+
+\subsection{問候閘門}
+
+作為硬閘門的正式短社交輪組裝為
+\[
+(\texttt{Hello},\ \texttt{How are you?},\ \texttt{Thanks},\ \texttt{Goodbye}).
+\]
+凍結執行器對每個提示經 \texttt{run\_once} 跑一次，並與該社交行為的 \texttt{social\_reply} 比對。
+正式路徑上已核對的金牌字串包括
+\texttt{Hi}/\texttt{Hello} $\rightarrow$ \texttt{Hello.}
+以及
+\texttt{How are you?} $\rightarrow$ \texttt{I'm doing well, thanks for asking.}
+閘門提示中其餘行為對應
+\texttt{You're welcome.}
+與
+\texttt{Goodbye. Take care.}
+問候分數是上述四個提示仍匹配的比例。
+若候選分數嚴格低於基線分數，則阻止晉升。
+此閘門不讀取 \texttt{qa.md} 或 \texttt{thinking-qa.md}，也不取代拼接路徑對話評估。
+
+另一個推論時守衛 \texttt{worsens\_greeting} 偵測會改寫或拉長短社交回覆的條款正文；此類凍結套件在 \texttt{run\_once} 中會回傳長歡迎字串而非正式短回覆，測量時同樣會讓閘門失敗。
+
+\subsection{優化器記憶對使用者記憶}
+
+圖~\ref{fig:memory} 分開兩個儲存。
+\texttt{rsi\_sim.json} 的 \texttt{kind}=\texttt{optimizer}，保存含根因、理由、預測結果、實測結果、接受位元與輪次上下文的紀錄。
+僅在候選被測量後寫入。
+空、超預算、未歸因或洩漏輪次不改動它。
+\texttt{rsi\_user\_memory.json} 的 \texttt{kind}=\texttt{user}，只保存使用者要求保留的文字。
+若路徑上已有另一種 \texttt{kind}，兩儲存拒絕互相覆寫。
+推論可掛上可選使用者記憶，並設 \texttt{session.rsi\_sim = None}：對話時不開啟優化器儲存。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=5pt,minimum width=4.4cm,minimum height=2.1cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=yellow!14] (sim) {\textbf{rsi\_sim.json}\\kind=optimizer\\根因／理由\\預測／實測\\測量後寫入};
+\node[box,fill=blue!10,right=0.8cm of sim] (user) {\textbf{rsi\_user\_memory.json}\\kind=user\\僅使用者要求之筆記\\不含根因紀錄};
+\node[box,fill=orange!12,minimum width=9.6cm,below=0.7cm of $(sim)!0.5!(user)$] (inf) {推論：可載入使用者記憶；永不開啟優化器 SIM};
+\draw[arr,dashed] (sim) -- node[above,font=\scriptsize]{拒絕混用} (user);
+\draw[arr] (user) -- (inf);
+\draw[arr,dashed] (sim) -- node[left,font=\scriptsize,pos=0.35]{不開啟} (inf);
+\end{tikzpicture}
+\caption{優化器自我改進記憶對可選使用者記憶。選擇從不寫入使用者記憶；推論從不讀取 SIM。}
+\label{fig:memory}
+\end{figure}
+
+\subsection{推論凍結}
+
+圖~\ref{fig:freeze} 對照離線晉升與對話時凍結。
+\texttt{attach\_rsi\_splice} 載入套件路徑（預設 H0）、凍結副本、可選載入使用者記憶、掛上一般解碼拼接，並標記 \texttt{session.rsi\_inference = "frozen-once"}。
+\texttt{run\_once} 拒絕在未凍結套件上執行。
+\texttt{select\_round} 拒絕編輯已凍結套件。
+這兩項拒絕即自 \GUARD{} 精神借入的具體凍結紀律。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=4pt,minimum width=3.1cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=green!12] (off) {\textbf{離線}\\rsi\_loop／select\_round\\可晉升套件};
+\node[box,fill=orange!14,right=1.2cm of off] (chat) {\textbf{對話 --rsi}\\freeze(load\_harness)\\attach\_rsi\_splice\\單次通過};
+\node[box,fill=gray!12,below=0.75cm of off] (no1) {不可編輯凍結套件};
+\node[box,fill=gray!12,below=0.75cm of chat] (no2) {不可提出／選擇\\不可開啟 SIM};
+\draw[arr] (off) -- node[above]{已接受 JSON} (chat);
+\draw[arr] (off) -- (no1);
+\draw[arr] (chat) -- (no2);
+\end{tikzpicture}
+\caption{推論凍結對離線晉升。同一套件型別離線可編、對話時凍結；兩種模式互斥。}
+\label{fig:freeze}
+\end{figure}
+
+\subsection{晉升決策流程圖}
+
+圖~\ref{fig:promotion} 把接受級聯收成一張流程圖。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  dec/.style={draw,diamond,aspect=2.2,align=center,inner sep=1pt},
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=3pt},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=blue!8] (start) {提案編輯};
+\node[dec,below=0.35cm of start] (empty) {空？};
+\node[dec,below=0.55cm of empty] (bud) {在預算\\內？};
+\node[dec,below=0.55cm of bud] (attr) {皆已\\歸因？};
+\node[dec,below=0.55cm of attr] (leak) {無\\洩漏？};
+\node[box,fill=orange!12,below=0.45cm of leak] (apply) {套用 + 修剪};
+\node[dec,below=0.5cm of apply] (greet) {問候\\OK？};
+\node[dec,below=0.55cm of greet] (util) {效用／成本\\可接受？};
+\node[box,fill=green!14,below=0.45cm of util] (acc) {accepted\\寫 --out + SIM};
+\node[box,fill=gray!16,right=1.5cm of bud] (rej) {不變\\（不晉升）};
+\node[box,fill=yellow!14,right=1.5cm of greet] (meas) {測量 + SIM\\拒絕理由};
+\draw[arr] (start) -- (empty);
+\draw[arr] (empty) -- node[left]{否} (bud);
+\draw[arr] (empty.east) -| node[near start,above]{僅修剪} (apply.east);
+\draw[arr] (bud) -- node[left]{是} (attr);
+\draw[arr] (attr) -- node[left]{是} (leak);
+\draw[arr] (leak) -- node[left]{是} (apply);
+\draw[arr] (apply) -- (greet);
+\draw[arr] (greet) -- node[left]{是} (util);
+\draw[arr] (util) -- node[left]{是} (acc);
+\draw[arr] (bud) -- node[above]{否} (rej);
+\draw[arr] (attr.east) -- node[above]{否} (rej);
+\draw[arr] (leak.east) -- node[above]{否} (rej);
+\draw[arr] (greet) -- node[above]{否} (meas);
+\draw[arr] (util.east) -- node[above]{否} (meas);
+\end{tikzpicture}
+\caption{晉升決策流程圖：歸因、衰減預算、洩漏審查、問候閘門與雜訊／成本效用。測量前拒絕不改 SIM；已測量拒絕仍附加 SIM。}
+\label{fig:promotion}
+\end{figure}
+
+\section{實作}
+\label{sec:impl}
+
+\subsection{模組與腳本}
+
+PR~\#18（標題：``Add default-off harness RSI for the Model N 0.2 preview''；squash 合併 SHA \texttt{43be5bc34127dbf2eed6e980f4034f145c221bda}；合併前 head \texttt{2e0a9e5c}）新增下列表面面積：
+\begin{itemize}
+  \item \texttt{ncm\_iwsp\_gpt1/rsi\_harness.py} --- 條款／套件資料類、載入／傾印／凍結、使用者記憶儲存、問候惡化偵測、\texttt{run\_once}、\texttt{attach\_rsi\_splice}。
+  \item \texttt{ncm\_iwsp\_gpt1/rsi\_loop.py} --- 優化器記憶類別；編輯預算；洩漏審查；\texttt{select\_round}；效用、成本與修剪輔助；CLI \texttt{main}。
+  \item \texttt{ncm\_iwsp\_gpt1/chat\_lmsplice.py} --- \texttt{--rsi}、\texttt{--rsi-harness}、\texttt{--rsi-sim}、\texttt{--rsi-user-memory}，以及派送到 \texttt{attach\_rsi\_splice} 的模式。
+  \item \texttt{configs/rsi\_harness\_h0.json} --- 起始 H0。
+  \item \texttt{scripts/rsi\_chat.sh} --- 執行 \texttt{official\_chat.sh --rsi} 的薄包裝。
+  \item \texttt{docs/rsi.md} 與 \texttt{docs/official\_chat.md} 中的短節。
+  \item \texttt{tests/test\_rsi.py} --- 十項 CPU 單元測試；不載 GPU、不載凍結權重。
+\end{itemize}
+圖~\ref{fig:modules} 對應這些檔案。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=4pt,minimum width=2.7cm,minimum height=1.05cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=orange!14] (h) {rsi\_harness.py};
+\node[box,fill=orange!14,right=0.4cm of h] (l) {rsi\_loop.py};
+\node[box,fill=blue!10,right=0.4cm of l] (c) {chat\_lmsplice.py};
+\node[box,fill=green!10,below=0.55cm of h] (j) {rsi\_harness\_h0.json};
+\node[box,fill=green!10,below=0.55cm of l] (s) {rsi\_chat.sh};
+\node[box,fill=green!10,below=0.55cm of c] (t) {test\_rsi.py};
+\node[box,fill=gray!10,below=0.55cm of $(j)!0.5!(t)$] (d) {docs/rsi.md + official\_chat.md 註記};
+\draw[arr] (l) -- (h);
+\draw[arr] (c) -- (h);
+\draw[arr] (s) -- (c);
+\draw[arr] (j) -- (h);
+\draw[arr] (t) -- (h);
+\draw[arr] (t) -- (l);
+\end{tikzpicture}
+\caption{PR~\#18 的檔案級模組圖。離線選擇與對話掛接共用套件型別，但不共用控制流。}
+\label{fig:modules}
+\end{figure}
+
+squash 提交的合併時間戳為 $2026$-$12$-$01$~$23$:$00$:$31$ Asia/Hong\_Kong。
+合併時的 diffstat 為九個路徑、約 $1{,}160$ 行新增。
+
+\subsection{\texttt{select\_round} 的演算法素描}
+
+演算法上，\texttt{select\_round} 接受基線套件、提案、優化器記憶、可選使用者記憶、輪次索引與雜訊帶，步驟如下。
+\begin{enumerate}
+  \item 若 \texttt{baseline.frozen} 則拒絕。
+  \item 快照使用者記憶；選擇期間若有突變即為硬錯誤。
+  \item 若無編輯，只修剪；若簽章不變則回傳 \texttt{noop}；否則測量。
+  \item 若 $|\mathrm{edits}| > B(r)$，回傳 \texttt{budget} 且不測量。
+  \item 若任一編輯缺歸因，回傳 \texttt{unattributed}。
+  \item 若洩漏審查命中，回傳 \texttt{leak}。
+  \item 套用編輯或回傳 \texttt{invalid}；修剪；若簽章不變則回傳 \texttt{noop}。
+  \item 測量問候／效用／成本；附加 SIM；回傳 \texttt{accepted} 或已測量拒絕理由。
+\end{enumerate}
+
+\subsection{隨 PR~\#18 交付的單元測試}
+
+\texttt{tests/test\_rsi.py} 在不載入權重的前提下編碼接受契約：
+\begin{enumerate}
+  \item RSI 關閉時正式路徑不變；包裝只加 \texttt{--rsi}；\texttt{MODEL\_NAME} 維持 \texttt{Model N 0.1}。
+  \item 開啟 RSI 時載入／凍結套件；\texttt{run\_once} 匹配正式短社交回覆；未凍結套件會引發例外。
+  \item 洩漏審查拒絕硬編碼問候範例與評估檔名／識別碼。
+  \item 惡化的問候回歸不得晉升。
+  \item SIM 與使用者記憶分離，包含磁碟上 kind 不符時的拒絕。
+  \item 成本與雜訊帶阻擋未付費編輯；帶外效用下降不得晉升。
+  \item 無用條款會被修剪；超預算編輯不測量。
+  \item 凍結套件在推論時不被修訂。
+  \item 離線 \texttt{main} 讀取提案檔並保持兩儲存分開；僅晉升時出現 \texttt{--out}。
+  \item 文件描述預設關閉的套件迴圈。
+\end{enumerate}
+
+\subsection{已編碼的接受與拒絕故事}
+\label{sec:worked}
+
+單元測試把上述公式落成若干具體晉升與拒絕故事。
+一筆已歸因的 \texttt{add}，若新增帶消費者 \texttt{thinking} 的 thinking 條款、未貼上問候金牌字串，且在不造成未付費變長的前提下提高結構效用，則可被接受；SIM 會把預測效用差與實測效用差、問候分數（在 H0 上常為 $1.0$）一併保存。
+若 \texttt{add} 只拉長工具規則卻未引入新的作用中工具消費者，則在 $\Delta C>0$ 且 $\Delta U$ 落在帶內時以理由 \texttt{cost} 拒絕。
+丟掉有用 thinking 條款使 $\Delta U$ 落到帶外，即使問候仍匹配，也以理由 \texttt{noise} 拒絕。
+含 \texttt{qa.md}、\texttt{tu-} 案例識別碼或組裝狀態提示的貼上，會在測量前以 \texttt{leak} 拒絕，SIM 不增長。
+指示套件改寫短社交回覆的條款，測量後會讓問候閘門失敗。
+
+這些故事是離線迴圈的行為契約。
+它們不是對話品質主張，也不是 SIT 分數。
+
+\subsection{把 Soft-HURT 與凍結想法對應到此程式庫}
+\label{sec:guard-map}
+
+\GUARD{} 討論 Soft-HURT 風格非回歸，以及在評估時凍結套件~\citep{zhang2026guard}。
+在本倉庫中，這些想法收成兩個狹窄機制，而非完整 regret 控制器。
+第一，\texttt{\_greeting\_score} 在固定四提示集合上，把凍結的 \texttt{run\_once} 輸出與 \texttt{social\_reply} 比對；嚴格下降即以 \texttt{greeting\_regression} 阻止晉升。
+第二，\texttt{freeze} 加上 \texttt{run\_once} 與 \texttt{select\_round} 的互斥，確保對話不能修訂正在執行的套件，也確保離線選擇不能把推論產物靜默當成可編輯物件。
+本預覽不以自由格式清單自評、不開啟 \texttt{qa.md}，也不在那兩項操作借鏡之外主張 Soft-HURT 對等。
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw,rounded corners=2pt,align=center,inner sep=4pt,minimum width=2.45cm},
+  arr/.style={-{Latex},thick}
+]
+\node[box,fill=blue!8] (u) {效用 $\Delta U$\\工具名 +\\消費者條款};
+\node[box,fill=blue!8,right=0.35cm of u] (c) {成本 $\Delta C$\\作用中字數};
+\node[box,fill=blue!8,right=0.35cm of c] (g) {問候\\匹配比例};
+\node[box,fill=orange!14,below=0.7cm of $(u)!0.5!(g)$,minimum width=8.2cm] (d) {裁決：回歸／雜訊／成本／接受};
+\draw[arr] (u) -- (d);
+\draw[arr] (c) -- (d);
+\draw[arr] (g) -- (d);
+\end{tikzpicture}
+\caption{進入晉升的測量量。效用與成本是結構性的；問候匹配是唯一偏對話的硬閘門，且限於短社交回覆。}
+\label{fig:metrics}
+\end{figure}
+
+\subsection{H0 條款表}
+\label{sec:h0-table}
+
+表~\ref{tab:h0} 以表格重述已交付的 H0 條款，供偏好表格式盤點多於圖~\ref{fig:h0} 的讀者。
+
+\begin{table}[t]
+\centering
+\caption{起始套件 H0，如 \texttt{configs/rsi\_harness\_h0.json} 所交付。}
+\label{tab:h0}
+\smallskip
+\begin{tabular}{@{}llp{3.6cm}p{3.3cm}@{}}
+\toprule
+識別碼 & 表面 & 消費者 & 角色 \\
+\midrule
+\texttt{thinking-scope} & \texttt{thinking\_prompt} & \texttt{thinking} & 短社交／拒答／澄清的停止規則 \\
+\texttt{tool-default-off} & \texttt{tool\_rule} & 四個唯讀工具 & 非必要不呼叫工具 \\
+\texttt{memory-user-split} & \texttt{memory\_rule} & \texttt{user\_memory} & 使用者筆記與優化器分開 \\
+\texttt{planner-social} & \texttt{planner\_policy} & \texttt{planner} & 維持正式短社交回覆 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{評估現況}
+\label{sec:eval}
+
+\subsection{合併時已核對（單元測試）}
+
+PR~\#18 合併時，本地 pytest 報告為 $355$ passed、$4$ skipped，且 GitHub pytest 檢查通過。
+該數字是該提交上的整倉計數，不是主張有 $355$ 項測試專屬於 RSI。
+RSI 專屬檔案貢獻上述十個測試函式。
+本稿不把完整套件重跑納入 PDF 編譯；合併時報告引為現況，而非新測得的排行榜。
+
+之後的 \texttt{main} 另增其他預覽模組及其測試。
+若需要後續總數，必須在該修訂上獨立核對；本文不編造。
+
+\subsection{SIT 盤點（未計分）}
+
+其後為 Tester 交接寫了一套含 RSI 路徑與正式問候硬閘門的 $300$ 案系統整合套件（Model~N~0.2 盤點用語中的 Package~F；亦稱為含 RSI 的 $300$ 案套件）。
+盤點予以承認。
+現場 SIT 執行的階段 1--3 \emph{不}在此主張。
+因本稿未獨立核對那些執行，故不報告套件分數、通過率或階段裁決。
+盤點本身仍然有用：它固定了 Tester 交接時 RSI 路徑與正式問候硬閘門應出現在同一 $300$ 案套件中，並提醒讀者不要把「案例已寫」誤讀成「階段已跑完」。
+
+\subsection{此處刻意不測量者}
+
+\begin{itemize}
+  \item 不主張套件級 \RSI{} 提升正式對話品質。
+  \item 不把任何正式「How are you?」結果歸於 \Mnt{} 對話（姊妹生成器論文在欠缺對話格式正式 $0.2$ 對話檢查點時同樣拒絕該主張）。
+  \item 不重現 \RRSI{}/\GUARD{}/\SIM{}/Dream-RSI/Harness$^2$ 已發表任務分數。
+  \item 不報告 GPU 吞吐、硬體或機器本地路徑。
+\end{itemize}
+
+\section{風險、限制與非目標}
+\label{sec:limits}
+
+\paragraph{非目標。}
+套件級 \RSI{} 不做訓練；不寫正式拼接部署產物；不上傳模型權重；不重新命名 \texttt{MODEL\_NAME}；不在 \texttt{official\_chat.sh} 內自我開啟；不以 $1.1$B 規劃器為提出者／批評者；不呼叫較強外部模型 API；也不把結構效用當成對話基準。
+
+\paragraph{閘門所針對的風險。}
+評估題洩漏進套件正文、未付費的套件膨脹、未歸因編輯、問候回歸，以及把優化器筆記與使用者筆記混用，是第一條路編碼為硬拒絕的失敗模式。
+
+\paragraph{限制。}
+結構效用是粗代理。
+問候閘門只涵蓋 \texttt{social\_reply} 已識別的短社交回覆；不是一般能力評估。
+離線提案是已記錄檔案，自主性受限於誰撰寫那些檔案。
+暫緩方法日後或可處理開放世界多 rollout 搜尋或夢境重播；目前缺席。
+
+\section{與 \texttt{docs/rsi.md} 的一致性核對}
+\label{sec:doc-consistency}
+
+第~\ref{sec:method}--\ref{sec:impl}~節的主張是對照倉庫文件 \texttt{docs/rsi.md} 與實作模組寫成，而非對照更早對話回合的記憶。
+特別地，該文件寫明：\texttt{MODEL\_NAME} 維持 \texttt{Model N 0.1}；\texttt{official\_chat.sh} 不傳入 \texttt{--rsi}；可改面為 thinking 條款、工具規則、使用者記憶規則與規劃器側政策文本；離線 \texttt{rsi\_loop} 讀一份已記錄提案；編輯上限自二衰減至一；洩漏審查拒絕評估檔名、\texttt{tu-} 案例識別碼與正式短問候範例；無用條款會被修剪；雜訊帶與成本約束未付費膨脹；結構效用不是對話分數；\texttt{rsi\_sim.json} 與 \texttt{rsi\_user\_memory.json} 拒絕混用 kind；推論不開啟優化器儲存；問候閘門以正式短社交回覆對 \texttt{social\_reply} 比對；且 \texttt{scripts/rsi\_chat.sh} 凍結並單次通過，不開啟提出／選擇。
+本文所加圖解與演算法是該契約的展開，不是第二份契約。
+
+\section{與其他預設關閉預覽的關係}
+\label{sec:other-previews}
+
+Skills、memory、規劃器 LoRA／GRPO、Infini-attention 與可解釋性是同一 \texttt{main} 上的姊妹預設關閉預覽。
+與 RSI 的組合刻意保持單薄：對話模式派送把 RSI 當自己的拼接模式；skills 不成 RSI 編排器；使用者 \texttt{--memory} 是有別於 RSI 使用者記憶路徑的旗標；優化器 SIM 不是長期記憶模組。
+Evo 仍屬 \Mnth{} 範圍。
+本文不重指定那些模組。
+
+\section{結論}
+\label{sec:conclusion}
+
+\sys{} 的套件級 \RSI{} 是預設關閉、可逆、推論側的預覽：在稀疏提出／選擇紀律、洩漏過濾、雜訊／成本規則、優化器記憶儲存與短問候硬閘門之下編輯外層套件檔，再凍結該套件做單次對話通過。
+它不是正式對話、不是已採納的 \Mnt{} 生成器、不是 iWSP 權重寫入，也不是訓練迴圈。
+PR~\#18 把機制放進倉庫 \texttt{main}，置於 \texttt{--rsi} 之後。
+仍待開放的是現場 SIT 計分，以及暫緩方法中任何另行授權的第二條路。
+
+\section*{可用性}
+\label{sec:availability}
+
+\sys{} 原始碼見 \url{https://github.com/nicholashui/ncm-iwsp-gpt1}。
+Pull request~\#18 見 \url{https://github.com/nicholashui/ncm-iwsp-gpt1/pull/18}。
+上游 \NCM{} 研究程式碼見 \url{https://github.com/HazyResearch/ncm}~\citep{kumbong2026ncm}。
+本稿不上傳權重、不改指向正式對話，也不修改 Model~N~0.1 或 Model~N~0.2 論文目錄。
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+\section{套件綱要}
+\label{app:schema}
+
+\begin{verbatim}
+{
+  "name": "h0",
+  "frozen": false,
+  "clauses": [
+    {
+      "id": "thinking-scope",
+      "surface": "thinking_prompt",
+      "text": "...",
+      "used_by": ["thinking"],
+      "active": true
+    }
+  ]
+}
+\end{verbatim}
+表面恰好為 \texttt{thinking\_prompt}、\texttt{tool\_rule}、\texttt{memory\_rule}、\texttt{planner\_policy}。
+提案編輯使用 \{\texttt{add},\texttt{replace},\texttt{drop}\} 中的 \texttt{op}，外加 \texttt{attribution}。
+
+\section{指令範例}
+\label{app:commands}
+
+\begin{verbatim}
+# 離線晉升或保留
+python -m ncm_iwsp_gpt1.rsi_loop \
+  --harness configs/rsi_harness_h0.json \
+  --proposal proposal.json \
+  --sim rsi_sim.json \
+  --user-memory rsi_user_memory.json \
+  --out harness_next.json
+
+# 推論預覽（不提出）
+scripts/rsi_chat.sh --prompt "What is a short way to boil an egg?"
+\end{verbatim}
+
+\section{Pull request 清單（RSI 相鄰）}
+\label{app:prs}
+
+\begin{itemize}
+  \item \#18 \texttt{43be5bc} --- 預設關閉的套件級 RSI（本文）。
+  \item 之後 \texttt{main} 上的相鄰預覽（此處不重指定）：skills、memory、規劃器 LoRA／GRPO、Infini、可解釋性。
+\end{itemize}
+
+\section{失敗模式與理由}
+\label{app:reasons}
+
+\begin{table}[h]
+\centering
+\caption{離線迴圈回傳的選擇理由。}
+\label{tab:reasons}
+\smallskip
+\begin{tabular}{@{}ll@{}}
+\toprule
+理由 & 含義 \\
+\midrule
+\texttt{noop} & 修剪／套用後簽章不變 \\
+\texttt{budget} & 編輯數超過 $B(r)$ \\
+\texttt{unattributed} & 缺少歸因字串 \\
+\texttt{leak} & 編輯正文含評估／問候污染 \\
+\texttt{invalid} & 錯誤的 op／表面／識別碼 \\
+\texttt{greeting\_regression} & 短社交匹配率下降 \\
+\texttt{noise} & 效用變化落在帶內／帶外且無回報 \\
+\texttt{cost} & 套件變長且效用未超越雜訊帶 \\
+\texttt{accepted} & 晉升；若有要求則寫入 \texttt{--out} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\section{閘門所用、已核對的社交金牌字串}
+\label{app:golds}
+
+問候閘門與 \texttt{run\_once} 測試依賴 \texttt{reply\_policy.py} 的 \texttt{social\_act}/\texttt{social\_reply}。
+本文使用的已核對對應包括：
+\begin{itemize}
+  \item \texttt{Hi}／\texttt{Hello} $\rightarrow$ 行為 \texttt{greeting} $\rightarrow$ \texttt{Hello.}
+  \item \texttt{How are you?} $\rightarrow$ 行為 \texttt{wellbeing} $\rightarrow$ \texttt{I'm doing well, thanks for asking.}
+  \item \texttt{Thanks} $\rightarrow$ 行為 \texttt{thanks} $\rightarrow$ \texttt{You're welcome.}
+  \item \texttt{Goodbye} $\rightarrow$ 行為 \texttt{goodbye} $\rightarrow$ \texttt{Goodbye. Take care.}
+\end{itemize}
+此處不發明額外的正式金牌字串。
+
+\end{document}
