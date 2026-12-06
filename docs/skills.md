@@ -78,3 +78,11 @@ scripts/skill_chat.sh --thinking --skills-dir tests/fixtures/skills --prompt "Wh
 `scripts/thinking_chat.sh --skills --skills-dir tests/fixtures/skills` is the same pair of flags. Search and fetch stay on fixtures unless a backend is injected. No live search vendor is registered.
 
 This preview is ready to migrate into Model N 0.2 only after the skill tests and the existing suite pass. It is not part of official 0.1 chat.
+
+## Plans to run
+
+These files are written plans. They are not a report that any checkpoint has been measured, and they do not change official 0.1 chat or turn `--skills` on.
+
+- [`docs/skill-test-cases/README.md`](skill-test-cases/README.md) indexes the `test-cass-*.md` cases (`TC-…` ids).
+- [`docs/as-test-plan.md`](as-test-plan.md) is a separate plan (`AS-T-0001`–`AS-T-1000`).
+- [`docs/as-implementations-plan.md`](as-implementations-plan.md) is the implementation plan those cases refer to.
