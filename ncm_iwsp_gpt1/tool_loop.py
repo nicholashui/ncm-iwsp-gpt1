@@ -278,7 +278,9 @@ def attach_tool_splice(
     )
     system_marker = session.system_marker if getattr(session, "system_marker", None) else DEFAULT_SYSTEM_MARKER
     open_ids = official_assistant_open_ids(session.pretok, assistant_marker)
-    search_backend = UnconfiguredSearchBackend()
+    from ncm_iwsp_gpt1.tools.web_search import default_search_backend
+
+    search_backend = default_search_backend()
     fetch_backend = UnconfiguredFetchBackend()
     if fixture_path:
         search_backend, fetch_backend = load_fixture_backends(fixture_path)

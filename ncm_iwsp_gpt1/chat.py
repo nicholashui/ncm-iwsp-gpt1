@@ -419,6 +419,7 @@ def open_session(
     level_temperatures=None,
     thinking: bool = False,
     thinking_schedule=None,
+    allow_finetune_dialogue_preview: bool = False,
 ) -> ChatSession:
     """Build the modules, optionally load weights, and move them to ``device``.
 
@@ -444,18 +445,29 @@ def open_session(
     resolved = resolve_device(device)
     prepared = prepare_weights(checkpoint, tokenizer_path, generator_path, finetune_path)
     dialogue_settings_block = None
+    preview_finetune_dialogue = False
     if dialogue:
         try:
             dialogue_settings_block = dialogue_settings(cfg)
         except DialogueError as exc:
             raise ChatError(str(exc)) from exc
-        if prepared is None or not checkpoint_is_dialogue(prepared.generator_meta):
+        meta = prepared.generator_meta if prepared is not None else None
+        is_dialogue_ckpt = checkpoint_is_dialogue(meta)
+        is_preview_finetune = (
+            bool(allow_finetune_dialogue_preview)
+            and isinstance(meta, dict)
+            and meta.get("format") == FINETUNE_FORMAT
+        )
+        if prepared is None or not (is_dialogue_ckpt or is_preview_finetune):
             raise ChatError(
                 "refusing dialogue mode without a dialogue checkpoint "
                 f"(format {DIALOGUE_FORMAT}) passed as --finetune. "
                 "This session will not call itself a chatbot or a Q&A model. "
-                "A phase-1 or phase-2 checkpoint stays on the continuation path."
+                "A phase-1 or phase-2 checkpoint stays on the continuation path. "
+                "Model N 0.2 preview may pass --allow-finetune-dialogue-preview "
+                f"with a {FINETUNE_FORMAT} generator; official chat must not."
             )
+        preview_finetune_dialogue = bool(is_preview_finetune)
     pretok, vqvae, generator = build_models(cfg)
     prefix_warning = ""
     if prepared is not None:
@@ -550,16 +562,25 @@ def open_session(
         session.max_reply_tokens = int(max_reply_tokens)
     session.level_temperatures = resolved_temperatures
     session.thinking = bool(thinking)
+    session.allow_finetune_dialogue_preview = bool(preview_finetune_dialogue)
     return session
 
 
 def startup_message(session: ChatSession) -> str:
     if getattr(session, "dialogue", False):
+        if getattr(session, "allow_finetune_dialogue_preview", False):
+            dialogue_note = (
+                "Model N 0.2 preview: finetune generator loaded under dialogue mode "
+                "(--allow-finetune-dialogue-preview). "
+            )
+        else:
+            dialogue_note = "Dialogue checkpoint loaded. "
         first = (
             f"{session.config_name}: context {session.context_length}, "
             f"prefix_len {session.prefix_len}, device {session.device}. "
             f"Not a causal LM. level0_source={session.level0_source}. "
-            "Dialogue checkpoint loaded. This session is the chatbot path: "
+            + dialogue_note
+            + "This session is the chatbot path: "
             "history is kept and the printed text is a slice of the decoded window. "
             f"history_placement={session.history_placement}. "
             "Truncation keeps the newest tokens (drop from the left) and right-pads "

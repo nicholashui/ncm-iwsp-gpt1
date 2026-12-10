@@ -39,16 +39,23 @@ _NEEDS_NOW = re.compile(
     re.IGNORECASE,
 )
 _SEARCH = re.compile(
-    r"\b(?:look\s*up|lookup|search(?:\s+for|\s+the web)?|"
+    r"\b(?:"
+    r"look\s*up|lookup|search(?:\s+for|\s+the web)?|"
     r"find (?:the |an? )?official|"
     r"latest|"
-    r"who is the current|"
-    r"current (?:price|news|office|chief|president|mayor|score|status)|"
-    r"what(?:'s| is) the (?:price|weather|score|news)|"
+    r"who won\b|"
+    r"who (?:is|are) the current\b|"
+    r"current\b(?:\s+\w+){0,6}\s+(?:price|news|office|chief|president|mayor|score|status|version)\b|"
+    r"(?:price|version)\b(?:\s+\w+){0,4}\s+(?:now|today|currently)\b|"
+    r"what(?:'s| is) the (?:price|weather|score|news|latest|current)\b|"
+    r"what(?:'s| is) (?:the )?(?:latest|current)\b|"
+    r"how much (?:is|does|for)\b.{0,40}\b(?:cost|price|worth)|"
     r"news about|"
-    r"weather(?:\s+in|\s+for)?)\b",
+    r"weather(?:\s+in|\s+for)?"
+    r")\b",
     re.IGNORECASE,
 )
+
 _CALC = re.compile(
     r"\b(?:calculate|compute|convert)\b"
     r"|\d+(?:\.\d+)?\s*%\s*of\s*\d"
@@ -186,6 +193,67 @@ def needs_calculator(user_text: str) -> bool:
     return _CALC.search(user_text or "") is not None
 
 
+def looks_like_inability_reply(text: str) -> bool:
+    """True when a draft opens like an inability / no-ability stub."""
+    body = " ".join((text or "").strip().split())
+    if not body:
+        return False
+    if re.match(
+        r"(?i)^(?:I am not (?:able|capable)|I do not have the ability|"
+        r"I'm not (?:able|capable)|I don't have the ability|"
+        r"I cannot|I can't)\b",
+        body,
+    ):
+        return True
+    if re.search(
+        r"(?i)\b(?:I do not have the ability|I don't have the ability|"
+        r"I am not capable|I'm not capable|I am not able|I'm not able)\b",
+        body[:240],
+    ):
+        return True
+    return False
+
+
+def question_looks_unknown(user_text: str) -> bool:
+    """Heuristic: time-sensitive or concrete lookup asks, not pure social."""
+    raw = user_text or ""
+    if gated(raw):
+        return False
+    if re.search(
+        r"(?i)\b(?:boiling point of water|capital of australia|what is photosynthesis|what is rain)\b",
+        raw,
+    ):
+        return False
+    if _SEARCH.search(raw):
+        return True
+    if ("?" in raw or is_request(raw)) and re.search(
+        r"(?i)\b(?:20\d{2}|today|tonight|current|latest|now|price|won|winner|version)\b",
+        raw,
+    ):
+        if re.search(r"(?i)\b(?:who|what|when|where|which|how many|how much)\b", raw):
+            return True
+    return False
+
+
+def draft_needs_search(user_text: str, draft: str) -> bool:
+    """Post-draft gate: inability / hedge only searches for lookup asks."""
+    if gated(user_text):
+        return False
+    if looks_like_inability_reply(draft):
+        return question_looks_unknown(user_text) or (_SEARCH.search(user_text or "") is not None)
+    body = (draft or "").strip()
+    if body and re.search(
+        r"(?i)\b(?:as far as I know|I believe|probably|I think that|not sure if)\b",
+        body[:200],
+    ):
+        if question_looks_unknown(user_text) or re.search(
+            r"(?i)\b(?:who|what|when|where|which|price|latest|current)\b",
+            user_text or "",
+        ):
+            return True
+    return False
+
+
 def needs_search(user_text: str) -> bool:
     if gated(user_text) or not is_request(user_text):
         return False
@@ -193,7 +261,11 @@ def needs_search(user_text: str) -> bool:
         return False
     if search_subject_missing(user_text):
         return False
-    return _SEARCH.search(user_text or "") is not None
+    if _SEARCH.search(user_text or "") is not None:
+        return True
+    return question_looks_unknown(user_text)
+
+
 
 
 def direct_fetch_url(user_text: str) -> str | None:

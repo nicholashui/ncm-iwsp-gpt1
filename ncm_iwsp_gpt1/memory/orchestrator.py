@@ -43,6 +43,12 @@ class MemoryTurn:
     ncm_reader_used: bool = False
     delegated: bool = False
     dialogue_written: bool = False
+    thinking_move: str = "off"
+    thinking_stages: list = field(default_factory=list)
+    skill_name: str | None = None
+    skill_body: str = ""
+    skill_path: str = ""
+    thinking_evidence: str = ""
 
 
 class ExtractiveReader:
@@ -167,7 +173,16 @@ def _tool_bundle(user_text, history_text, *, search_backend, fetch_backend, cloc
     return outcome
 
 
-def _thinking_stop(user_text, history_text, *, search_backend, fetch_backend, clock):
+def _thinking_stop(
+    user_text,
+    history_text,
+    *,
+    search_backend,
+    fetch_backend,
+    clock,
+    skills_enabled=False,
+    skills_dir=None,
+):
     from ncm_iwsp_gpt1.thinking_loop import run_thinking_turn
 
     thought = run_thinking_turn(
@@ -177,6 +192,8 @@ def _thinking_stop(user_text, history_text, *, search_backend, fetch_backend, cl
         fetch_backend=fetch_backend,
         clock=clock,
         history_text=history_text,
+        skills_enabled=bool(skills_enabled),
+        skills_dir=skills_dir,
     )
     return thought
 
@@ -194,6 +211,8 @@ def run_memory_turn(
     ncm_reader=None,
     thinking_enabled=False,
     tools_enabled=False,
+    skills_enabled=False,
+    skills_dir=None,
     search_backend=None,
     fetch_backend=None,
     clock=None,
@@ -209,10 +228,6 @@ def run_memory_turn(
         turn.gated = "safety"
         return turn
     act = social_act(user)
-    if act:
-        turn.visible = social_reply(act)
-        turn.gated = "social"
-        return turn
     if thinking_enabled:
         thought = _thinking_stop(
             user,
@@ -220,21 +235,37 @@ def run_memory_turn(
             search_backend=search_backend,
             fetch_backend=fetch_backend,
             clock=clock,
+            skills_enabled=skills_enabled,
+            skills_dir=skills_dir,
         )
-        if thought.thinking_move == "stop":
+        turn.thinking_move = thought.thinking_move or "off"
+        turn.thinking_stages = list(thought.stages or [])
+        turn.skill_name = thought.skill_name
+        turn.skill_body = thought.skill_body or ""
+        turn.skill_path = thought.skill_path or ""
+        turn.thinking_evidence = thought.evidence_text or ""
+        if thought.calls:
+            turn.tool_calls = list(thought.calls)
+        # A stop with no visible text is delegated to the planner. Keep the
+        # skill and tool evidence, and continue so memory can still run.
+        # A greeting keeps the official short social reply.
+        if thought.thinking_move == "stop" and thought.visible and not act:
             turn.visible = thought.visible
             turn.gated = "thinking_stop"
-            turn.tool_calls = list(thought.calls)
             return turn
+    if act:
+        turn.visible = social_reply(act)
+        turn.gated = "social"
+        return turn
 
     route = route_memory(user, history)
-    if route.gated == "clarify":
+    if route.gated == "clarify" and not turn.tool_calls:
         turn.visible = clarifying_question(user)
         turn.gated = "clarify"
         return turn
     turn.also_tools = route.also_tools
 
-    if tools_enabled and route.also_tools:
+    if tools_enabled and route.also_tools and not turn.tool_calls:
         bundle = _tool_bundle(
             user,
             history,

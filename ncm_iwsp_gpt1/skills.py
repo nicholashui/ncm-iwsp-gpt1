@@ -33,18 +33,48 @@ _STOP = frozenset(
         "about",
         "after",
         "again",
+        "analysis",
+        "answer",
+        "answers",
+        "approach",
+        "approaches",
+        "asked",
+        "before",
+        "being",
+        "check",
+        "checked",
+        "clear",
+        "complex",
+        "contain",
         "could",
+        "draft",
+        "first",
         "from",
         "have",
         "into",
+        "issue",
+        "issues",
+        "method",
+        "methods",
+        "needs",
         "only",
+        "problem",
+        "problems",
+        "question",
+        "questions",
+        "search",
         "should",
+        "short",
+        "specific",
+        "start",
+        "statement",
         "that",
         "their",
         "there",
         "these",
         "this",
         "those",
+        "trees",
         "used",
         "using",
         "what",
@@ -56,6 +86,8 @@ _STOP = frozenset(
         "your",
     }
 )
+# Hyphenated compounds stay one token so "expert" does not hit "non-expert".
+_TOKEN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 class SkillError(ValueError):
@@ -343,19 +375,35 @@ def _choose(user_text: str, index: list[SkillMeta]) -> SkillMeta | None:
     return ranked[0][1]
 
 
+def _phrase_in_folded(needle: str, folded: str) -> bool:
+    """True when needle appears as a whole-word/phrase span, not a substring."""
+    if not needle:
+        return False
+    pattern = r"(?<![a-z0-9])" + re.escape(needle) + r"(?![a-z0-9])"
+    return re.search(pattern, folded) is not None
+
+
 def _score(folded: str, meta: SkillMeta) -> tuple[int, int, int]:
     trigger_len = 0
     for trigger in meta.triggers:
         needle = " ".join(trigger.lower().split())
-        if len(needle) >= 3 and needle in folded:
+        if len(needle) >= 3 and _phrase_in_folded(needle, folded):
             trigger_len = max(trigger_len, len(needle))
     name_phrase = meta.name.replace("-", " ")
-    name_hit = 1 if name_phrase and name_phrase in folded else 0
+    name_hit = 1 if name_phrase and _phrase_in_folded(name_phrase, folded) else 0
+    user_tokens = set(_TOKEN.findall(folded))
     matched = []
+    seen = set()
     for word in _WORD.findall(meta.description.lower()):
         if len(word) < 5 or word in _STOP:
             continue
-        if re.search(r"\b" + re.escape(word) + r"\b", folded):
+        # Exact token match only: avoids "expert" inside "non-expert".
+        # Unique words only: a repeated description token must not count twice.
+        if word in user_tokens and word not in seen:
+            seen.add(word)
             matched.append(word)
+    # Description-only hits need two distinct content tokens so generic
+    # overlap ("question"+"answer", a repeated "digital") does not load
+    # unrelated algorithm skills.
     description_score = sum(len(word) for word in matched) if len(matched) >= 2 else 0
     return (trigger_len, description_score, name_hit)

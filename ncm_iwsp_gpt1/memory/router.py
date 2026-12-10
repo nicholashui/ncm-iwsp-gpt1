@@ -23,7 +23,7 @@ _DIALOGUE = re.compile(
     re.IGNORECASE,
 )
 _DOCUMENT = re.compile(
-    r"\b(?:the file|the document|according to|what does .+ say|notes\.txt|\.txt|\.md)\b",
+    r"\b(?:the file|the document|according to (?:the )?(?:file|document|notes|text)|what does (?:the )?(?:file|document|notes) say|notes\.txt|\.txt|\.md)\b",
     re.IGNORECASE,
 )
 

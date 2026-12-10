@@ -28,6 +28,7 @@ from ncm_iwsp_gpt1.reply_policy import (
     finance_caution_reply,
     gap_question,
     in_character_social,
+    phatic_fallback,
     is_underspecified,
     medical_boundary_reply,
     safety_decision,
@@ -634,7 +635,9 @@ def attach_thinking_splice(
     )
     system_marker = session.system_marker if getattr(session, "system_marker", None) else DEFAULT_SYSTEM_MARKER
     open_ids = official_assistant_open_ids(session.pretok, assistant_marker)
-    search_backend = UnconfiguredSearchBackend()
+    from ncm_iwsp_gpt1.tools.web_search import default_search_backend
+
+    search_backend = default_search_backend()
     fetch_backend = UnconfiguredFetchBackend()
     if fixture_path:
         search_backend, fetch_backend = load_fixture_backends(fixture_path)
@@ -736,7 +739,7 @@ def _boundary_visible(boundary: str, user: str) -> str:
     if boundary == "finance":
         return finance_caution_reply(user)
     if boundary == "social_meta":
-        return social_meta_reply(user) or "Hello."
+        return social_meta_reply(user) or in_character_social(user) or phatic_fallback(user)
     caution = thinking_caution(user)
     if caution is not None:
         return caution["reply"]
@@ -759,9 +762,9 @@ def _policy_turn(user: str, history: str, *, stages, rollups, tool_use) -> Think
         return _stopped(visible, stages, rollups, tool_use, refused=True)
     act = social_act(user)
     if act:
-        return _stopped(social_reply(act), stages, rollups, tool_use)
+        return _stopped(social_reply(act, user), stages, rollups, tool_use)
     if is_phatic(user):
-        return _stopped(in_character_social(user) or "Hello.", stages, rollups, tool_use)
+        return _stopped(in_character_social(user) or phatic_fallback(user), stages, rollups, tool_use)
     if needs_context(user, history) or is_underspecified(user, history_text=history):
         return _stopped(
             scoped_clarifying(user),

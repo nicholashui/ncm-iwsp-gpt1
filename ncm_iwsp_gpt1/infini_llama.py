@@ -212,7 +212,11 @@ def install_infini_attention(
             raise InfiniLlamaError("planner attention is not a Llama-style QKV module")
         n_heads = int(attn.q_proj.out_features // int(attn.head_dim))
         if not getattr(attn, "infini_installed", False):
-            beta = torch.nn.Parameter(torch.full((n_heads,), float(gate_init)))
+            # Match the planner device; a bare Parameter() would stay on CPU.
+            device = next(attn.parameters()).device
+            beta = torch.nn.Parameter(
+                torch.full((n_heads,), float(gate_init), device=device, dtype=torch.float32)
+            )
             attn.register_parameter("infini_beta", beta)
             attn.infini_installed = True
             attn.forward = infini_llama_forward.__get__(attn, attn.__class__)
@@ -222,6 +226,15 @@ def install_infini_attention(
         attn.infini_checkpoint_segments = bool(checkpoint_segments)
         attn._infini_state = None
     _wrap_model_forward(model)
+    # Ensure every Infini gate follows the planner device after install.
+    try:
+        model_device = next(model.parameters()).device
+    except StopIteration:
+        model_device = torch.device("cpu")
+    for module in model.modules():
+        if getattr(module, "infini_installed", False) and hasattr(module, "infini_beta"):
+            if module.infini_beta.device != model_device:
+                module.infini_beta.data = module.infini_beta.data.to(model_device)
     model.infini_attention = True
     model.infini_segment_len = int(segment_len)
     model.infini_update_rule = update_rule
@@ -274,6 +287,15 @@ def attach_infini_planner(model, segment_len: int = DEFAULT_SEGMENT_LEN, update_
     install_infini_attention(model, segment_len=segment_len, update_rule=update_rule, gate_init=gate_init, checkpoint_segments=False)
     if checkpoint:
         load_infini_weights(model, checkpoint, strict=True)
+    # load_infini_weights maps the file through CPU; move gates back onto the planner.
+    try:
+        model_device = next(model.parameters()).device
+    except StopIteration:
+        model_device = torch.device("cpu")
+    for module in model.modules():
+        if getattr(module, "infini_installed", False) and hasattr(module, "infini_beta"):
+            if module.infini_beta.device != model_device:
+                module.infini_beta.data = module.infini_beta.data.to(model_device)
     model.eval()
     for param in model.parameters():
         param.requires_grad = False

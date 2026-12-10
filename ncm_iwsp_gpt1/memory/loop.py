@@ -53,8 +53,16 @@ def attach_memory_splice(
     reader_backend="planner",
     thinking=False,
     tools=False,
+    skills=False,
+    skills_dir=None,
+    rsi=False,
+    rsi_harness_path=None,
 ):
-    """Outer hook used only when ``--memory`` is on."""
+    """Outer hook used when ``--memory`` is on.
+
+    Thinking, tools, skills, and RSI can run inside this hook. They are not
+    replaced by memory when their flags are on.
+    """
     from ncm_iwsp_gpt1.chat_lmsplice import _history_text, marker_token_ids
     from ncm_iwsp_gpt1.dialogue import (
         DEFAULT_ASSISTANT_MARKER,
@@ -83,12 +91,22 @@ def attach_memory_splice(
     )
     system_marker = session.system_marker if getattr(session, "system_marker", None) else DEFAULT_SYSTEM_MARKER
     open_ids = official_assistant_open_ids(session.pretok, assistant_marker)
-    search_backend = UnconfiguredSearchBackend()
+    from ncm_iwsp_gpt1.tools.web_search import default_search_backend
+
+    search_backend = default_search_backend()
     fetch_backend = UnconfiguredFetchBackend()
     if fixture_path:
         search_backend, fetch_backend = load_fixture_backends(fixture_path)
     session.memory_session_id = "session"
     session.memory_turn = 0
+    rsi_harness = None
+    if rsi:
+        from ncm_iwsp_gpt1.rsi_harness import freeze, load_harness
+
+        rsi_harness = freeze(load_harness(rsi_harness_path))
+        session.rsi_harness = rsi_harness
+        session.rsi_attached = True
+        session.rsi_inference = "frozen-once"
 
     def complete(window):
         planned = plan_post_prefix_tokens(
@@ -106,6 +124,7 @@ def attach_memory_splice(
             user_text=getattr(session, "pending_user_text", None) or "",
             seq_len=512,
             evidence_text=window.text,
+            policy_mode="thinking" if bool(thinking) else "official",
         )
         if hasattr(planned, "tolist"):
             ids = [int(item) for item in planned[0].tolist()]
@@ -136,6 +155,8 @@ def attach_memory_splice(
             reader_backend=reader_backend,
             thinking_enabled=bool(thinking),
             tools_enabled=bool(tools),
+            skills_enabled=bool(skills),
+            skills_dir=skills_dir,
             search_backend=search_backend,
             fetch_backend=fetch_backend,
             clock=clock,
@@ -149,13 +170,74 @@ def attach_memory_splice(
             "reader_backend": outcome.reader_backend,
             "ncm_reader_used": outcome.ncm_reader_used,
         }
+        session.last_thinking = {
+            "thinking_enabled": bool(thinking),
+            "thinking_move": getattr(outcome, "thinking_move", "off"),
+            "stages": list(getattr(outcome, "thinking_stages", []) or []),
+            "skill": getattr(outcome, "skill_name", None),
+            "calls": [call.get("name") for call in (outcome.tool_calls or []) if isinstance(call, dict)],
+        }
+        session.last_skill = {
+            "loaded": bool(getattr(outcome, "skill_body", "")),
+            "name": getattr(outcome, "skill_name", None),
+            "path": getattr(outcome, "skill_path", "") or "",
+            "body_chars": len(getattr(outcome, "skill_body", "") or ""),
+        }
+        session.last_tool_trace = {
+            "calls": list(outcome.tool_calls or []),
+            "also_tools": bool(outcome.also_tools),
+        }
+        if rsi_harness is not None:
+            from ncm_iwsp_gpt1.rsi_harness import run_once
+
+            rsi_turn = run_once(user_text, rsi_harness)
+            session.last_rsi_trace = {
+                "attached": True,
+                "delegated": bool(rsi_turn.delegated),
+                "edited": bool(rsi_turn.edited),
+                "reply": rsi_turn.reply,
+            }
+        else:
+            session.last_rsi_trace = {"attached": False}
+        import sys
+        rsi_trace = session.last_rsi_trace
+        print(
+            "FEATURE_TURN thinking=%s move=%s tools=%s skill=%s rsi=%s rsi_delegated=%s memory_gated=%s"
+            % (
+                "on" if bool(thinking) else "off",
+                getattr(outcome, "thinking_move", "off"),
+                ",".join(session.last_thinking.get("calls") or []) or "none",
+                getattr(outcome, "skill_name", None) or "none",
+                "on" if rsi_trace.get("attached") else "off",
+                rsi_trace.get("delegated"),
+                outcome.gated or "none",
+            ),
+            file=sys.stderr,
+            flush=True,
+        )
         decoded = original_decode(level0, prefix)
         seq_len = int(decoded.shape[-1]) if hasattr(decoded, "shape") else len(decoded)
         extra = {}
-        if outcome.visible is not None:
+        if outcome.visible is not None and str(outcome.visible).strip():
             extra["composed_body"] = outcome.visible
             if outcome.windows:
                 extra["evidence_text"] = outcome.windows[0].text
+        if bool(thinking):
+            extra.setdefault("policy_mode", "thinking")
+        skill_body = getattr(outcome, "skill_body", "") or ""
+        if skill_body:
+            extra["skill_text"] = skill_body
+            extra["skill_name"] = getattr(outcome, "skill_name", None) or ""
+        thinking_evidence = getattr(outcome, "thinking_evidence", "") or ""
+        if thinking_evidence and "evidence_text" not in extra:
+            extra["evidence_text"] = thinking_evidence
+        rsi_trace = getattr(session, "last_rsi_trace", None) or {}
+        if (
+            rsi_trace.get("reply")
+            and not rsi_trace.get("delegated")
+            and "composed_body" not in extra
+        ):
+            extra["composed_body"] = rsi_trace["reply"]
         planned = plan_post_prefix_tokens(
             prefix,
             pad_id,
@@ -217,4 +299,9 @@ def attach_memory_splice(
     session.splice_attached = True
     session.memory_attached = True
     session.memory_store = store
+    session.thinking_attached = bool(thinking)
+    session.tools_attached = bool(tools)
+    session.skills_attached = bool(skills)
+    if rsi:
+        session.rsi_attached = True
     return session

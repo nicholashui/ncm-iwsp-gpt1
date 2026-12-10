@@ -199,6 +199,15 @@ def add_parser_arguments(parser: argparse.ArgumentParser) -> None:
         help="required. Keep dialogue mode and slice the Assistant span.",
     )
     parser.add_argument(
+        "--allow-finetune-dialogue-preview",
+        action="store_true",
+        help=(
+            "Model N 0.2 preview only. Allow --dialogue with a "
+            "ncm-iwsp-gpt1-finetune generator (OpenWebText 0.2). "
+            "Official chat / Model N 0.1 must not set this."
+        ),
+    )
+    parser.add_argument(
         "--tools",
         action="store_true",
         help="optional read-only tool loop; default is off",
@@ -474,7 +483,30 @@ def execute(args) -> int:
         dialogue=True,
         level_temperatures=level_temperatures,
         thinking=bool(getattr(args, "thinking", False)),
+        allow_finetune_dialogue_preview=bool(
+            getattr(args, "allow_finetune_dialogue_preview", False)
+        ),
     )
+    if bool(getattr(args, "allow_finetune_dialogue_preview", False)):
+        import hashlib
+
+        finetune_path = Path(args.finetune)
+        digest = hashlib.sha256()
+        with finetune_path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        gen_meta = getattr(session, "weights_detail", "")
+        print(
+            "N02_PREVIEW_GENERATOR path=%s sha256=%s weights=%s preview_flag=%s"
+            % (
+                finetune_path,
+                digest.hexdigest(),
+                gen_meta,
+                bool(getattr(session, "allow_finetune_dialogue_preview", False)),
+            ),
+            file=sys.stderr,
+            flush=True,
+        )
     mode = splice_mode(args)
     # Skills do not add an orchestrator. Memory and RSI keep their own hooks.
     # Thinking selects the skill when both are on. Skills alone reuse the tool
@@ -492,6 +524,10 @@ def execute(args) -> int:
             reader_backend=str(getattr(args, "memory_reader", "planner") or "planner"),
             thinking=bool(getattr(args, "thinking", False)),
             tools=bool(getattr(args, "tools", False)),
+            skills=skills_enabled,
+            skills_dir=skills_dir,
+            rsi=bool(getattr(args, "rsi", False)),
+            rsi_harness_path=getattr(args, "rsi_harness", None),
         )
     elif mode == "thinking":
         from ncm_iwsp_gpt1.thinking_loop import attach_thinking_splice
@@ -529,7 +565,24 @@ def execute(args) -> int:
     else:
         attach_decode_splice(session, planner, planner_tok)
     print(
-        "SPLICE_HOOK=decode-side-instruct attached=%s" % bool(getattr(session, "splice_attached", False)),
+        "SPLICE_HOOK=decode-side-instruct attached=%s mode=%s" % (
+            bool(getattr(session, "splice_attached", False)),
+            mode,
+        ),
+        file=sys.stderr,
+        flush=True,
+    )
+    print(
+        "FEATURES thinking=%s tools=%s skills=%s rsi=%s memory=%s infini=%s outer=%s"
+        % (
+            "on" if getattr(session, "thinking_attached", False) or bool(getattr(args, "thinking", False)) else "off",
+            "on" if getattr(session, "tools_attached", False) else "off",
+            "on" if getattr(session, "skills_attached", False) else "off",
+            "on" if getattr(session, "rsi_attached", False) else "off",
+            "on" if getattr(session, "memory_attached", False) else "off",
+            "on" if bool(getattr(args, "infini_attention", False)) else "off",
+            mode,
+        ),
         file=sys.stderr,
         flush=True,
     )

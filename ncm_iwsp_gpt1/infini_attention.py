@@ -85,7 +85,8 @@ def update_memory(memory, norm, key, value, rule: str = UPDATE_LINEAR, eps: floa
 
 def mix_attention(memory_out, local_out, beta) -> torch.Tensor:
     """Equation 10. ``beta`` is one learned scalar per head, before the sigmoid."""
-    gate = torch.sigmoid(beta.float()).to(dtype=local_out.dtype)
+    gate = torch.sigmoid(beta.float()).to(device=local_out.device, dtype=local_out.dtype)
+    memory_out = memory_out.to(device=local_out.device, dtype=local_out.dtype)
     if gate.ndim == 1:
         gate = gate.view(1, -1, 1, 1)
     return gate * memory_out + (1.0 - gate) * local_out
@@ -154,6 +155,21 @@ def _as_state(state, query, key_dim, value_dim) -> CompressiveState:
         return zeros_state(query.shape[0], query.shape[1], key_dim, value_dim, query.device, query.dtype)
     if state.memory.shape[0] != query.shape[0]:
         return zeros_state(query.shape[0], query.shape[1], key_dim, value_dim, query.device, query.dtype)
+    # Keep recurrent state on the same device/dtype as the current query.
+    if (
+        state.memory.device != query.device
+        or state.norm.device != query.device
+        or state.local_k.device != query.device
+        or state.local_v.device != query.device
+        or state.memory.dtype != query.dtype
+        or state.norm.dtype != query.dtype
+    ):
+        return CompressiveState(
+            state.memory.to(device=query.device, dtype=query.dtype),
+            state.norm.to(device=query.device, dtype=query.dtype),
+            state.local_k.to(device=query.device, dtype=query.dtype),
+            state.local_v.to(device=query.device, dtype=query.dtype),
+        )
     return state
 
 
