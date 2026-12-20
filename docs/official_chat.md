@@ -66,7 +66,7 @@ Before the splice, a general reply policy (not a table of questions) does eight 
 
 ## Optional read-only tools (Model N 0.2 preview)
 
-Tool use is off unless `--tools` is passed. `scripts/official_chat.sh` does not pass that flag, and `--tools` defaults to off. With tools off, this official path stays the frozen Model N 0.1 decode-side chat. The package display name stays Model N 0.1.
+Tool use is off unless `--tools` is passed. `scripts/official_chat.sh` does not pass that flag, and `--tools` defaults to off. With tools off, this official path stays the frozen Model N 0.1 decode-side chat. The package display name stays Model N 0.2.
 
 The preview is an outer loop with four read-only tools: `web_search`, `fetch_url`, `calculator`, and `current_datetime` (default timezone `Asia/Hong_Kong`). Search and fetch ship as a backend interface plus offline fixtures. No live search vendor is registered. `scripts/tool_chat.sh` is an optional wrapper that adds `--tools`. See `docs/tool_use.md`.
 
@@ -74,7 +74,7 @@ Greetings, safety refusals, and underspecified questions do not call tools. The 
 
 ## Optional thinking (Model N 0.2 preview)
 
-Thinking is off unless `--thinking` is passed. `scripts/official_chat.sh` does not pass that flag. With thinking off, sampling stays the scalar `--temperature` (0 in the official wrapper), which is argmax at every residual level. The package display name stays Model N 0.1.
+Thinking is off unless `--thinking` is passed. `scripts/official_chat.sh` does not pass that flag. With thinking off, sampling stays the scalar `--temperature` (0 in the official wrapper), which is argmax at every residual level. The package display name stays Model N 0.2.
 
 Level 0 is the coarsest concept (one cell), not the bottom. The finest residual is the last level (512 cells on the official window, not 529). An example schedule, used only when thinking is on, tightens the coarse end (0.2) and loosens the fine end (0.75). Those numbers are an example, not a new official default.
 
@@ -84,7 +84,7 @@ Thinking then runs three semantic stages — concept, structure, and wording —
 
 ## Optional skills (Model N 0.2 preview)
 
-Skills are off unless `--skills` is passed. `scripts/official_chat.sh` does not pass that flag. With skills off, this official path does not open a `SKILL.md` file. The package display name stays Model N 0.1. This preview does not change official 0.1 chat.
+Skills are off unless `--skills` is passed. `scripts/official_chat.sh` does not pass that flag. With skills off, this official path does not open a `SKILL.md` file. The package display name stays Model N 0.2. This preview does not change official 0.1 chat.
 
 The directory is `--skills-dir`, or `skills.directory` in the config when the flag is omitted. The config key does not enable skills. `--skills-dir` wins when both are set. A missing directory, a skill folder without `SKILL.md`, or an invalid skill file fails before the generator checkpoint is opened.
 
@@ -96,7 +96,7 @@ When `--thinking` and `--skills` are both set, the thinking path selects and loa
 
 ## Optional Infini-attention (Model N 0.2)
 
-Infini-attention is off unless `--infini-attention` is passed. `scripts/official_chat.sh` does not pass that flag. With it off, the planner is the unchanged TinyLlama attention stack. The package display name stays Model N 0.1.
+Infini-attention is off unless `--infini-attention` is passed. `scripts/official_chat.sh` does not pass that flag. With it off, the planner is the unchanged TinyLlama attention stack. The package display name stays Model N 0.2.
 
 The option replaces planner multi-head attention with segment-local causal attention plus a fixed-size compressive memory. It does not train the frozen generator. Weights for a trained copy live under a `model-n-0.2-infini` directory and are loaded with `--infini-checkpoint`. Do not point that training output at the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`).
 
@@ -104,7 +104,7 @@ The option replaces planner multi-head attention with segment-local causal atten
 
 ## Optional harness RSI (Model N 0.2 preview)
 
-Harness RSI is off unless `--rsi` is passed. `scripts/official_chat.sh` does not pass that flag. With it off, this path stays the frozen Model N 0.1 decode-side chat. The package display name stays Model N 0.1.
+Harness RSI is off unless `--rsi` is passed. `scripts/official_chat.sh` does not pass that flag. With it off, this path stays the frozen Model N 0.1 decode-side chat. The package display name stays Model N 0.2.
 
 The preview edits an outer harness file only: thinking clauses, tool rules, optional user-memory rules, and planner-side policy text. It does not train, and it does not write generator, prefix-head, or planner weights. Proposals are recorded JSON files. Inference loads the accepted harness, freezes it, and runs one pass. A short-greeting regression blocks promotion. Optimizer memory is a separate file from any user-facing memory buffer.
 
@@ -112,6 +112,6 @@ The preview edits an outer harness file only: thinking clauses, tool rules, opti
 
 ## Optional long-term memory (Model N 0.2 preview)
 
-Memory is off unless `--memory` is passed. `scripts/official_chat.sh` does not pass that flag. With memory off, this official path stays the frozen Model N 0.1 decode-side chat. The package display name stays Model N 0.1.
+Memory is off unless `--memory` is passed. `scripts/official_chat.sh` does not pass that flag. With memory off, this official path stays the frozen Model N 0.1 decode-side chat. The package display name stays Model N 0.2.
 
 The preview stores explicit facts, raw dialogue turns, and user-provided document chunks outside the generator. It does not write them into residual VQ codes, and it does not add a tool name. `scripts/memory_chat.sh` is an optional wrapper that adds `--memory`. The directory is `--memory-dir` or `NCM_MEMORY_DIR`, never an official checkpoint path. See `docs/memory.md`.

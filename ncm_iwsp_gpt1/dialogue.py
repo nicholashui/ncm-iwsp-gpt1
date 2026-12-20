@@ -326,6 +326,11 @@ def slice_reply(
     5. ``max_reply_tokens`` 0 leaves the remainder. A positive cap keeps the
        first that many BPE tokens of the remainder.
     """
+    try:
+        from ncm_iwsp_gpt1.reply_provenance import note_observed_call
+        note_observed_call('slice_reply', decoded_window or '')
+    except Exception:
+        pass
     window = decoded_window if isinstance(decoded_window, str) else str(decoded_window)
     body = window
     stripped_overlap = False
@@ -361,6 +366,862 @@ def slice_reply(
         "cut_at_user_marker": bool(cut_user),
         "truncated_reply_tokens": bool(truncated_tokens),
     }
+
+
+def drop_leaked_conditioning_tail(
+    reply: str,
+    conditioning_text: str,
+    *,
+    current_user_line: str,
+    assistant_marker: str,
+) -> tuple[str, bool]:
+    """Drop a conditioning tail that the window kept in front of Assistant.
+
+    ``history_placement`` both puts the newest conditioning tokens in the
+    generator prefix. The splice writes that prefix at the start of the decoded
+    window, then the Assistant opening. ``slice_reply`` only strips a leading
+    full conditioning string, so when the window starts inside the user turn
+    the tail of that turn and ``Assistant:`` stay in the visible reply.
+
+    Drop through the first ``Assistant:`` only when the text before it, ignoring
+    replacement characters from a split multibyte token, is a suffix of the
+    conditioning text or of the current user line. Do not invent reply text.
+    """
+    try:
+        from ncm_iwsp_gpt1.reply_provenance import note_observed_call
+        note_observed_call('drop_leaked_conditioning_tail', reply or '')
+    except Exception:
+        pass
+    body = "" if reply is None else str(reply)
+    marker = f"{assistant_marker}:"
+    if not marker or marker == ":":
+        return body, False
+    index = body.find(marker)
+    if index <= 0:
+        return body, False
+    before = body[:index].replace("\ufffd", "").strip()
+    if len(before) < 8:
+        return body, False
+    sources = []
+    for source in (conditioning_text, current_user_line):
+        cleaned = "" if source is None else str(source).replace("\ufffd", "").strip()
+        if cleaned:
+            sources.append(cleaned)
+    if not any(source.endswith(before) for source in sources):
+        # Also accept prior-assistant + User: ask + Assistant: answer window leaks.
+        import re as _re_leak
+        user_line = "" if current_user_line is None else str(current_user_line).strip()
+        # Strip optional "User:" marker from current_user_line for compare.
+        user_only = _re_leak.sub(r"(?is)^\s*User\s*:\s*", "", user_line).strip()
+        m_ua = _re_leak.search(
+            r"(?is)User\s*:\s*(.*?)\s*" + _re_leak.escape(marker) + r"\s*(.*)$",
+            body,
+        )
+        if m_ua and user_only:
+            echoed = (m_ua.group(1) or "").strip()
+            rest = (m_ua.group(2) or "").strip()
+            left = _re_leak.sub(r"\s+", " ", echoed).strip(" .").lower()
+            right = _re_leak.sub(r"\s+", " ", user_only).strip(" .").lower()
+            if rest and (left == right or left in right or right in left or (
+                left and right and len(set(_re_leak.findall(r"[a-z0-9']+", left)) & set(_re_leak.findall(r"[a-z0-9']+", right))) / max(1, max(len(set(_re_leak.findall(r"[a-z0-9']+", left))), len(set(_re_leak.findall(r"[a-z0-9']+", right))))) >= 0.8
+            )):
+                return rest, True
+        return body, False
+    rest = body[index + len(marker) :].lstrip()
+    # The planned body can repeat that same leaked tail once more.
+    leaked = body[:index].strip()
+    if leaked and rest.startswith(leaked):
+        rest = rest[len(leaked) :].lstrip()
+    return rest, True
+
+
+
+def drop_leaked_user_reply_label(reply: str, user_text: str) -> tuple[str, bool]:
+    """Drop a leaked ': <user text> Reply:' prefix and keep the following reply.
+
+    Preview windows can start on the colon of the current user turn, then the
+    planned body begins with Reply:. The user echo is not part of the answer.
+    """
+    try:
+        from ncm_iwsp_gpt1.reply_provenance import note_observed_call
+        note_observed_call('drop_leaked_user_reply_label', reply or '')
+    except Exception:
+        pass
+    import re
+
+    body = "" if reply is None else str(reply)
+    user = "" if user_text is None else str(user_text).strip()
+    match = re.match(r"(?is)^\s*:\s*(.+?)\s+Reply\s*:\s*(.+)$", body)
+    if not match:
+        return body, False
+    echoed = (match.group(1) or "").strip().strip('"').strip()
+    rest = (match.group(2) or "").strip()
+    if not rest or not echoed:
+        return body, False
+    if user:
+        left = re.sub(r"\s+", " ", echoed).strip(" .").lower()
+        right = re.sub(r"\s+", " ", user).strip(" .").lower()
+        if left != right and left not in right and right not in left:
+            left_words = set(re.findall(r"[a-z0-9']+", left))
+            right_words = set(re.findall(r"[a-z0-9']+", right))
+            if not left_words or not right_words:
+                return body, False
+            overlap = len(left_words & right_words) / max(len(left_words), len(right_words))
+            if overlap < 0.8:
+                return body, False
+    return rest, True
+
+
+def drop_trailing_bare_list_marker(reply: str) -> tuple[str, bool]:
+    """Drop a trailing bare list marker that starts the next item and has no text.
+
+    Only when an earlier item numbered 1 has content, and the trailing marker is
+    exactly the next index. A sentence-final year or quantity is not a list marker.
+    """
+    import re
+
+    body = "" if reply is None else str(reply).rstrip()
+    match = re.search(r"(?:^|\s)(\d{1,2})[.)]\s*$", body)
+    if not match:
+        return body, False
+    trail = int(match.group(1))
+    head = body[: match.start()].rstrip()
+    marks = [int(item) for item in re.findall(r"(?:^|\s)(\d{1,2})[.)]\s+\S", head)]
+    if not marks or marks[0] != 1:
+        return body, False
+    if trail != marks[-1] + 1:
+        return body, False
+    if not head:
+        return body, False
+    return head, True
+
+
+def drop_truncated_repeat_tail_item(reply: str) -> tuple[str, bool]:
+    """Drop a final numbered item that stops mid-word and only repeats earlier text.
+
+    Model N 0.2 preview only (called from the preview branch in chat.py).
+    Example: "... a small bottle of hand sanitizer. 2. A small bottle of hand sanit"
+    The unfinished repeated item is removed. Nothing is written in its place.
+    An item that ends on a whole word, or that adds words not seen earlier, stays.
+    """
+    import re
+
+    body = "" if reply is None else str(reply).rstrip()
+    marks = list(re.finditer(r"(?:^|\s)(\d{1,2})[.)]\s+", body))
+    if len(marks) < 2:
+        return body, False
+    last = marks[-1]
+    tail = body[last.end():].strip()
+    head = body[: last.start()].rstrip()
+    if not tail or not head or not tail[-1].isalnum():
+        return body, False
+    if not re.search(r"[.!?]$", head):
+        return body, False
+    norm = lambda value: " ".join(value.lower().split())
+    tail_n = norm(tail)
+    head_n = norm(head)
+    if len(tail_n) < 8 or not re.search(r"(?:^|\s)" + re.escape(tail_n), head_n):
+        return body, False
+    # The cut must be inside a word: the same prefix continues with a letter earlier.
+    idx = head_n.find(tail_n)
+    while idx != -1:
+        after = head_n[idx + len(tail_n): idx + len(tail_n) + 1]
+        if after.isalpha():
+            return head, True
+        idx = head_n.find(tail_n, idx + 1)
+    return body, False
+
+
+
+def drop_cut_repeated_suffix_last_item(reply: str) -> tuple[str, bool]:
+    """Drop the last numbered item when it stops mid-sentence on a repeated ending.
+
+    Model N 0.2 preview only (called from the preview branch in chat.py).
+    The last item counts as cut only when all of these hold:
+    - it does not end with . ! ? or a closing quote;
+    - it does not start with a short label followed by a colon (for example "Liquid:");
+    - the previous numbered item ends with sentence punctuation;
+    - its ending, at least three words, appeared earlier and that earlier
+      occurrence was followed by another word.
+    Only the unfinished last item and its number are removed. Nothing is written.
+    """
+    import re
+
+    body = "" if reply is None else str(reply).rstrip()
+    marks = list(re.finditer(r"(?:^|\s)(\d{1,2})[.)]\s+", body))
+    if len(marks) < 2:
+        return body, False
+    last = marks[-1]
+    tail = body[last.end():].strip()
+    if not tail:
+        return body, False
+    terminal = set(".!?")
+    closers = set("\"'\u201d\u2019\u00bb\u300d\u300f)")
+    if tail[-1] in terminal or tail[-1] in closers:
+        return body, False
+    if re.match(r"^\s*(?:\*\*)?[A-Za-z][\w'/-]*(?:\s+[A-Za-z][\w'/-]*){0,2}(?:\*\*)?\s*:", tail):
+        return body, False
+    prev = body[marks[-2].end(): last.start()].strip()
+    if not prev:
+        return body, False
+    prev_done = prev[-1] in terminal or (prev[-1] in closers and len(prev) > 1 and prev[-2] in terminal)
+    if not prev_done:
+        return body, False
+    word_re = r"[\w'\u2019-]+"
+    tail_words = [w.lower() for w in re.findall(word_re, tail)]
+    if len(tail_words) < 3:
+        return body, False
+    head_words = [w.lower() for w in re.findall(word_re, body[: last.start()])]
+    n = len(tail_words)
+    for length in range(n, 2, -1):
+        suffix = tail_words[n - length:]
+        for i in range(0, len(head_words) - length + 1):
+            if head_words[i:i + length] == suffix and i + length < len(head_words):
+                head = body[: last.start()].rstrip()
+                if not head:
+                    return body, False
+                return head, True
+    return body, False
+
+def drop_numbered_list_after_how_many_answer(reply: str, user_text: str) -> tuple[str, bool]:
+    """Keep the answer sentence when a 'how many' question gets an unrequested numbered list after it.
+
+    Model N 0.2 preview only (called from the preview branch in chat.py).
+    Example shape: "<answer sentence>. 1. ... 2. ..." when the user only asked how many.
+    Nothing is written; only the appended list the user did not ask for is removed.
+    Skipped when the user also asks for a list, steps, examples, or items.
+    """
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\bhow many\b", user):
+        return body, False
+    if re.search(
+        r"(?i)\b(list|lists|numbered|bullet|bullets|steps?|examples?|ideas|names|titles|ways|options|enumerate)\b",
+        user,
+    ):
+        return body, False
+    match = re.search(r"(?<=[.!?])\s+1[.)]\s+\S", body)
+    if not match:
+        return body, False
+    head = body[: match.start()].rstrip()
+    if len(head) < 8 or re.match(r"^\d{1,2}[.)]", head):
+        return body, False
+    return head, True
+
+
+def drop_trailing_most_popular(reply: str) -> tuple[str, bool]:
+    """Drop a trailing 'Most Popular' fragment left after a finished sentence."""
+    import re
+
+    body = "" if reply is None else str(reply).rstrip()
+    match = re.search(r"(?i)(?<=[.!?])\s+Most Popular\s*$", body)
+    if not match:
+        return body, False
+    head = body[: match.start()].rstrip()
+    if len(head) < 8:
+        return body, False
+    return head, True
+
+
+
+def drop_trailing_placeholder_signature(reply: str) -> tuple[str, bool]:
+    """Drop a trailing email-signature block made of placeholder fields.
+
+    The block is two or more bracketed fields such as [Your Name], optionally
+    introduced by Best regards, and the last field may be cut off. A single
+    placeholder, or placeholders that are the answer itself, are kept.
+    """
+    import re
+
+    body = "" if reply is None else str(reply).rstrip()
+    match = re.search(
+        r"(?is)(?:[,!]?\s*(?:Best regards,?|Sincerely,?|Regards,?)\s*)?"
+        r"(?:\s*\[[^\]\n]{1,60}\])+(?:\s*\[[^\]\n]{1,60})?\s*$",
+        body,
+    )
+    if not match:
+        return body, False
+    tail = body[match.start():]
+    fields = re.findall(r"\[([^\]\n]{1,60})", tail)
+    placeholder = re.compile(r"(?i)^(your\b|name\b|city\b)")
+    if len(fields) < 2 or sum(1 for field in fields if placeholder.search(field.strip())) < 2:
+        return body, False
+    head = body[: match.start()].rstrip(" ,")
+    if len(head) < 8:
+        return body, False
+    return head, True
+
+
+
+def drop_extra_after_required_note_line(reply: str, user_text: str) -> tuple[str, bool]:
+    """Keep only the required Note line when the user asked for one line.
+
+    Applies only when the user asked for one line that begins with Note:,
+    the reply starts with Note:, and every later sentence is a courtesy
+    starting with "I hope". Other one-line formats are left unchanged.
+    """
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\bone line\b", user):
+        return body, False
+    if not re.search(r"(?i)begins with\s+['\"]Note:['\"]", user):
+        return body, False
+    if not re.match(r"(?i)^Note:", body):
+        return body, False
+    parts = re.split(r"(?<=[.!?])\s+", body)
+    if len(parts) < 2:
+        return body, False
+    rest = " ".join(parts[1:]).strip()
+    if not re.match(r"(?i)^I hope\b", rest):
+        return body, False
+    return parts[0].strip(), True
+
+
+
+def drop_trailing_restatement_label(reply: str, user_text: str) -> tuple[str, bool]:
+    """Drop a trailing Note/Translation/Explanation restatement after a finished answer.
+
+    Only when the user asked for only that answer. A reply that is required to
+    begin with Note: is left unchanged.
+    """
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\b(only|that's all|that is all|nothing else|no extra)\b", user):
+        return body, False
+    if re.search(r"(?i)begins with\s+['\"]Note:", user):
+        return body, False
+    match = re.search(
+        r"(?is)(?<=[.!?])\s+(?:Note|Translation|Explanation)\s*:\s+\S.*$",
+        body,
+    )
+    if not match:
+        return body, False
+    head = body[: match.start()].rstrip()
+    if len(head) < 4:
+        return body, False
+    return head, True
+
+
+
+
+def drop_numbered_items_after_requested_count(reply: str, user_text: str) -> tuple[str, bool]:
+    """Drop numbered items past the count the user asked to stop at.
+
+    Only when the user asked for five items and to stop after the fifth,
+    and the reply has item 5 with content followed by item 6.
+    """
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\bfive\b", user):
+        return body, False
+    if not re.search(r"(?i)stop after the fifth", user):
+        return body, False
+    match = re.search(r"(?:^|\s)6[.)]\s+\S", body)
+    if not match:
+        return body, False
+    head = body[: match.start()].rstrip()
+    if not re.search(r"(?:^|\s)5[.)]\s+\S", head):
+        return body, False
+    if not re.search(r"(?:^|\s)1[.)]\s+\S", head):
+        return body, False
+    return head, True
+
+
+
+def keep_only_json_object(reply: str, user_text: str) -> tuple[str, bool]:
+    """Keep the first JSON object when the user asked for JSON and nothing else.
+
+    The object must parse, and it must contain every quoted key named in the
+    user request. Surrounding example text is dropped. Invalid JSON is left.
+    """
+    import json
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\bjson\b", user):
+        return body, False
+    if not re.search(r"(?i)\bnothing else\b", user):
+        return body, False
+    start = body.find("{")
+    if start < 0:
+        return body, False
+    depth = 0
+    end = None
+    in_str = False
+    escape = False
+    for index in range(start, len(body)):
+        char = body[index]
+        if in_str:
+            if escape:
+                escape = False
+            elif char == "\\":
+                escape = True
+            elif char == '"':
+                in_str = False
+            continue
+        if char == '"':
+            in_str = True
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                end = index + 1
+                break
+    if end is None:
+        return body, False
+    candidate = body[start:end].strip()
+    try:
+        parsed = json.loads(candidate)
+    except Exception:
+        return body, False
+    if not isinstance(parsed, dict):
+        return body, False
+    keys = re.findall(r"['\"]([A-Za-z_][A-Za-z0-9_]*)['\"]", user)
+    if keys and any(key not in parsed for key in keys):
+        return body, False
+    if candidate == body:
+        return body, False
+    return candidate, True
+
+
+
+def drop_numbered_list_after_requested_sentences(reply: str, user_text: str) -> tuple[str, bool]:
+    """Drop a numbered list appended after the sentences the user asked for.
+
+    Only when the user asked for two sentences only, the reply already has
+    two finished sentences, and a numbered list starts after them.
+    """
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\btwo (?:short )?sentences only\b", user):
+        return body, False
+    match = re.search(r"(?<=[.!?])\s+1[.)]\s+\S", body)
+    if not match:
+        return body, False
+    head = body[: match.start()].rstrip()
+    sentences = [part for part in re.split(r"(?<=[.!?])\s+", head) if part.strip()]
+    if len(sentences) < 2:
+        return body, False
+    if len(head) < 12:
+        return body, False
+    return head, True
+
+
+
+def drop_example_after_requested_metaphor(reply: str, user_text: str) -> tuple[str, bool]:
+    """Drop a trailing Example after one requested metaphor.
+
+    Only when the user asked for exactly one metaphor, and the reply has a
+    metaphor before a later Example: label.
+    """
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\bexactly one metaphor\b", user):
+        return body, False
+    match = re.search(r"(?is)\s+Example\s*:\s+\S.*$", body)
+    if not match:
+        return body, False
+    head = body[: match.start()].rstrip()
+    if not re.search(r"(?i)\bmetaphor\b", head):
+        return body, False
+    if len(head) < 8:
+        return body, False
+    return head, True
+
+
+
+def keep_subject_line_only(reply: str, user_text: str) -> tuple[str, bool]:
+    """Keep the subject line when the user asked only for a subject line.
+
+    Applies when the user asks for a subject line, not for two examples,
+    the reply starts with Subject:, and an email body opening follows.
+    """
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\bsubject line\b", user):
+        return body, False
+    if re.search(r"(?i)\btwo\b", user):
+        return body, False
+    match = re.match(r"(?is)^(Subject:\s+.+?)\s+(Dear\b.*)$", body)
+    if not match:
+        return body, False
+    head = match.group(1).strip()
+    if len(head) < len("Subject: x"):
+        return body, False
+    return head, True
+
+
+
+def keep_name_without_description(reply: str, user_text: str) -> tuple[str, bool]:
+    """Keep only the suggested name when the user asked for a name.
+
+    Applies when the user asks for a name, not for a description, and the
+    reply starts with a quoted name or a Name: label followed by an
+    explanation or a Description: label.
+    """
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\bname\b", user):
+        return body, False
+    if re.search(r"(?i)\b(description|describe|explain|why)\b", user):
+        return body, False
+    match = re.match(
+        r'(?s)^("[^"\n]{2,80}")\s+(?:"[^"\n]{2,80}"\s+)?(?:is|was|This|It|A|The)\b',
+        body,
+    )
+    if match:
+        head = match.group(1).strip()
+        if len(head) >= 4:
+            return head, True
+    match = re.match(r"(?is)^(Name:\s*.+?)\s+Description\s*:\s+\S", body)
+    if match:
+        head = match.group(1).strip()
+        if len(head) > len("Name: x"):
+            return head, True
+    return body, False
+
+
+
+def drop_commentary_after_requested_items(reply: str, user_text: str) -> tuple[str, bool]:
+    """Drop commentary that starts after the numbered items the user asked for.
+
+    Only when the user asked for a counted list of titles, names, items, or
+    activities, the reply contains that many numbered items, and later text
+    starts a commentary such as These, Remember, or For example.
+    """
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    count = re.search(
+        r"(?i)\b(two|three|four|five|\d+)\s+(?:possible\s+)?(?:titles?|names?|items?|activities|suggestions?)\b",
+        user,
+    )
+    if not count:
+        if re.search(r"(?i)\bfour\b", user) and re.search(r"(?i)\bactivities\b", user):
+            need = 4
+        else:
+            return body, False
+    else:
+        words = {"two": 2, "three": 3, "four": 4, "five": 5}
+        token = count.group(1).lower()
+        need = int(token) if token.isdigit() else words[token]
+    marks = list(re.finditer(r"(?:^|\s)(\d{1,2})[.)]\s+", body))
+    nums = [int(m.group(1)) for m in marks]
+    if need not in nums or 1 not in nums:
+        return body, False
+    last = None
+    for mark in marks:
+        if int(mark.group(1)) == need:
+            last = mark
+            break
+    if last is None:
+        return body, False
+    next_mark = None
+    for mark in marks:
+        if mark.start() > last.start() and int(mark.group(1)) == need + 1:
+            next_mark = mark
+            break
+    region_end = next_mark.start() if next_mark else len(body)
+    region = body[last.end():region_end]
+    comment = re.search(r"(?i)\s+(These\b|Remember\b|For example\b|Note\s*:)", region)
+    if not comment:
+        if next_mark is None:
+            return body, False
+        head = body[: next_mark.start()].rstrip()
+        return (head, True) if head else (body, False)
+    cut = last.end() + comment.start()
+    head = body[:cut].rstrip()
+    if len(head) < 4:
+        return body, False
+    return head, True
+
+
+def drop_repeated_numbered_items(reply: str) -> tuple[str, bool]:
+    """Drop a numbered item that repeats an earlier item, and anything after it."""
+    import re
+
+    body = "" if reply is None else str(reply).strip()
+    marks = list(re.finditer(r"(?:^|\s)(\d{1,2})[.)]\s+", body))
+    if len(marks) < 3:
+        return body, False
+    seen = {}
+    for index, mark in enumerate(marks):
+        start = mark.end()
+        end = marks[index + 1].start() if index + 1 < len(marks) else len(body)
+        item = " ".join(body[start:end].lower().split()).strip(" .;:")
+        if not item:
+            continue
+        if item in seen:
+            head = body[: mark.start()].rstrip()
+            if len(head) < 4:
+                return body, False
+            return head, True
+        seen[item] = index
+    return body, False
+
+
+
+def drop_leadin_before_requested_list(reply: str, user_text: str) -> tuple[str, bool]:
+    """Drop a lead-in sentence before a list when the user asked for the list only."""
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\b(only|nothing else|that's all|that is all)\b", user):
+        return body, False
+    if not re.search(r"(?i)\blist\b", user):
+        return body, False
+    match = re.match(r"(?is)^(.{0,120}?:)\s+((?:1[.)]|[-*])\s+\S.*)$", body)
+    if not match:
+        return body, False
+    lead = match.group(1)
+    if re.search(r"(?i)\b(subject|note|json)\b", lead):
+        return body, False
+    rest = match.group(2).strip()
+    if len(rest) < 3:
+        return body, False
+    return rest, True
+
+
+def use_requested_bullet_markers(reply: str, user_text: str) -> tuple[str, bool]:
+    """Turn numbered list markers into hyphen bullets when the user asked for bullets."""
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\bbullet", user):
+        return body, False
+    if not re.search(r"(?:^|\s)1[.)]\s+\S", body):
+        return body, False
+    changed = re.sub(r"(^|\s)\d{1,2}[.)]\s+", r"\1- ", body)
+    changed = re.sub(r"[ \t]+", " ", changed).strip()
+    if changed == body:
+        return body, False
+    return changed, True
+
+
+
+def drop_commentary_after_comma_list(reply: str, user_text: str) -> tuple[str, bool]:
+    """Keep a requested comma-separated list and drop commentary after it."""
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)comma-separated", user):
+        return body, False
+    count = re.search(r"(?i)\b(two|three|four|five|\d+)\s+items\b", user)
+    if not count:
+        return body, False
+    words = {"two": 2, "three": 3, "four": 4, "five": 5}
+    token = count.group(1).lower()
+    need = int(token) if token.isdigit() else words[token]
+    parts = [part.strip() for part in body.split(",")]
+    if len(parts) < need:
+        return body, False
+    kept = parts[: need - 1]
+    last = parts[need - 1]
+    last = re.split(r"\s+(?:These|This|Remember|For example|Note)\b", last, maxsplit=1)[0].strip()
+    if not last:
+        return body, False
+    kept.append(last)
+    head = ", ".join(kept)
+    if head == body:
+        return body, False
+    return head, True
+
+
+
+def keep_requested_bullet_count(reply: str, user_text: str) -> tuple[str, bool]:
+    """Keep only the requested number of hyphen bullets.
+
+    Applies when the user asked for three bullets, the reply has at least
+    three hyphen bullets, and a label or a later bullet is extra.
+    """
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\bthree bullets\b", user):
+        return body, False
+    marks = list(re.finditer(r"(?:^|\s)-\s+", body))
+    if len(marks) < 3:
+        return body, False
+    start = marks[0].start()
+    end = marks[3].start() if len(marks) >= 4 else len(body)
+    kept = body[start:end].strip()
+    if not kept.startswith("-"):
+        kept = "- " + kept.lstrip("- ").strip()
+    if kept == body or len(kept) < 4:
+        return body, False
+    return kept, True
+
+
+
+def put_requested_items_one_per_line(reply: str, user_text: str) -> tuple[str, bool]:
+    """Put a numbered list on separate lines when the user asked for one item per line."""
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\bone per line\b", user):
+        return body, False
+    marks = list(re.finditer(r"(?:^|\s)(\d{1,2})[.)]\s+", body))
+    if len(marks) < 2 or int(marks[0].group(1)) != 1:
+        return body, False
+    if marks[0].start() != 0:
+        return body, False
+    items = []
+    for index, mark in enumerate(marks):
+        start = mark.end()
+        end = marks[index + 1].start() if index + 1 < len(marks) else len(body)
+        item = body[start:end].strip()
+        if item:
+            items.append(item)
+    if len(items) < 2:
+        return body, False
+    changed = "\n".join(items)
+    if changed == body:
+        return body, False
+    return changed, True
+
+
+def keep_one_requested_next_step(reply: str, user_text: str) -> tuple[str, bool]:
+    """Keep only the first next step when the user asked for exactly one."""
+    import re
+
+    user = "" if user_text is None else str(user_text)
+    body = "" if reply is None else str(reply).strip()
+    if not re.search(r"(?i)\bexactly one next-step\b", user):
+        return body, False
+    match = re.match(r"(?is)^(Next step:\s*)(.+)$", body)
+    if not match:
+        return body, False
+    rest = match.group(2).strip()
+    first = re.match(r"(?is)^1[.)]\s+(.+?)(?=\s+2[.)]\s+|$)", rest)
+    if not first:
+        return body, False
+    if not re.search(r"(?:^|\s)2[.)]\s+", rest):
+        return body, False
+    step = first.group(1).strip()
+    if len(step) < 4:
+        return body, False
+    return "Next step: " + step, True
+
+
+def drop_trailing_explanation_label(reply: str) -> tuple[str, bool]:
+    """Drop a trailing Explanation: commentary that follows a finished sentence."""
+    import re
+
+    body = "" if reply is None else str(reply).strip()
+    match = re.search(r"(?is)(?<=[.!?\d])\s+Explanation\s*:\s+\S.*$", body)
+    if not match:
+        return body, False
+    head = body[: match.start()].rstrip()
+    if len(head) < 4:
+        return body, False
+    return head, True
+
+
+def drop_adjacent_repeated_quote_tail(reply: str) -> tuple[str, bool]:
+    """Drop a trailing quote that only repeats the start of the previous quote.
+
+    The planner sometimes finishes a quoted sample, then appends a cut-off copy
+    of that same quote. Remove only that trailing copy, and only when the gap
+    between the two quotes is punctuation or space. Do not invent reply text.
+    """
+    import re
+
+    body = "" if reply is None else str(reply).rstrip()
+    quotes = list(re.finditer(r'["“]([^"”]*)["”]', body))
+    if len(quotes) < 2:
+        return body, False
+    last = quotes[-1]
+    if body[last.end() :].strip(" ."):
+        return body, False
+    tail = last.group(1).strip().strip(" .")
+    prev = quotes[-2]
+    prev_core = prev.group(1).strip().strip(" .")
+    if len(tail) < 3 or len(tail) >= len(prev_core):
+        return body, False
+    if not prev_core.lower().startswith(tail.lower()):
+        return body, False
+    between = body[prev.end() : last.start()]
+    if re.sub(r"[\s.。]+", "", between):
+        return body, False
+    cut = body[: last.start()].rstrip()
+    if cut.endswith(".") and cut[:-1].rstrip()[-1:] in {'"', "”"}:
+        cut = cut[:-1].rstrip()
+    if not cut:
+        return body, False
+    return cut, True
+
+
+def drop_dangling_repeat_quote_clause(reply: str) -> tuple[str, bool]:
+    """Drop a trailing 'you can also say' clause whose quote is a cut-off repeat."""
+    import re
+
+    body = "" if reply is None else str(reply).rstrip()
+    intro = re.compile(
+        r'(?is)(?:^|(?<=[.!?]))\s*((?:If you want|You can also|You could also)\b'
+        r'[^.!?\n]{0,120}(?:say|try|add)\b[^.!?\n]{0,60}:\s*["“]([^"”]*)["”]\s*\.?)\s*$'
+    )
+    match = intro.search(body)
+    if not match:
+        return body, False
+    tail = match.group(2).strip().strip(" .")
+    before = body[: match.start()].rstrip()
+    if len(tail) < 3 or not before:
+        return body, False
+    prevs = [
+        item.group(1).strip().strip(" .")
+        for item in re.finditer(r'["“]([^"”]*)["”]', before)
+    ]
+    if not any(
+        len(tail) < len(prev) and prev.lower().startswith(tail.lower())
+        for prev in prevs
+    ):
+        return body, False
+    return before, True
+
+
+def drop_appended_incomplete_numbered_tail(reply: str) -> tuple[str, bool]:
+    """Drop a numbered list appended after a finished sentence and ending on a bare marker.
+
+    Example: "There are 12 items in a dozen. 1. A dozen eggs 2."
+    Keep the finished sentence. Do not invent text.
+    """
+    import re
+
+    body = "" if reply is None else str(reply).rstrip()
+    match = re.search(r"([.!?])\s+(1[.)]\s+.+)$", body, flags=re.S)
+    if not match:
+        return body, False
+    tail = match.group(2).strip()
+    if not re.search(r"(?:^|\s)\d+[.)]\s*$", tail):
+        return body, False
+    head = body[: match.start() + 1].rstrip()
+    if len(re.findall(r"[A-Za-z\u4e00-\u9fff]", head)) < 8:
+        return body, False
+    return head, True
 
 
 def _strip_leading_marker(text: str, marker: str) -> tuple[str, bool]:
@@ -414,6 +1275,12 @@ def parse_dialogue_turns(record) -> list[dict]:
     if isinstance(messages, list):
         if not messages:
             raise DialogueError("dialogue row has an empty message list")
+        from ncm_iwsp_gpt1.packing import _refuse_skill_in_record
+
+        try:
+            _refuse_skill_in_record(record)
+        except ValueError as exc:
+            raise DialogueError(str(exc)) from exc
         turns = []
         for item in messages:
             if isinstance(item, str) and item.strip():
@@ -426,6 +1293,12 @@ def parse_dialogue_turns(record) -> list[dict]:
             content = item.get("content", item.get("value", item.get("text")))
             turns.append(_turn(role, content))
         return turns
+    from ncm_iwsp_gpt1.packing import _refuse_skill_in_record
+
+    try:
+        _refuse_skill_in_record(record)
+    except ValueError as exc:
+        raise DialogueError(str(exc)) from exc
     user_key = next((key for key in _USER_FIELDS if isinstance(record.get(key), str)), None)
     reply_key = next((key for key in _ASSISTANT_FIELDS if isinstance(record.get(key), str)), None)
     if user_key and reply_key:

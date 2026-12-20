@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ncm_iwsp_gpt1.reply_policy import social_act, social_reply
+from ncm_iwsp_gpt1.reply_policy import n02_no_hardcode, social_act, social_reply
 
 DEFAULT_HARNESS_PATH = Path(__file__).resolve().parents[1] / "configs" / "rsi_harness_h0.json"
 SURFACES = ("thinking_prompt", "tool_rule", "memory_rule", "planner_policy")
@@ -168,7 +168,7 @@ def run_once(user_text: str, harness: Harness) -> RsiTurn:
     if not getattr(harness, "frozen", False):
         raise RsiError("inference runs a frozen harness once")
     act = social_act(user_text or "")
-    if act is None:
+    if act is None or n02_no_hardcode():
         return RsiTurn(reply=None, edited=False, frozen=True, delegated=True)
     if any(worsens_greeting(clause.text) for clause in harness.active_clauses()):
         return RsiTurn(reply=_LONG_WELCOME, edited=False, frozen=True, delegated=False)

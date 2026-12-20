@@ -1,85 +1,92 @@
-# 測試案例：工具與技能同時適用
+# Test case: Tools and skills are applicable at the same time
 
-本文件是給 **NCM iWSP GPT1 Tester** 的測試規格，不是已執行的結果。官方 0.1 聊天、splice10 與權重不得被這些案例改動。尚未在有完整 checkpoint 的機器上跑過 `skill_chat.sh` 生成；請勿把預期行為理解成實際模型輸出、token 數或分數。對應已合併的 [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19)（合併 `1fc681e`，2026-12-01 23:21 HKT）與 [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22)（合併 `2b4260e`，2026-12-02 07:25 HKT）。
+> **System under test (from 2026-12-09): Model N 0.2.** When running this file, load Model N 0.2. Do not load the phase-3 tokenizer / prefix-head / dialogue generator, and do not treat the frozen Model N 0.2 dialogue path as the system under test.
+>
+> - tokenizer: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-tokenizer\full-100k-fp32-finish\model-n-0.2-tokenizer\tokenizer_iwsp.pt` (SHA256 `d7b595b5eb9892e99a40cb6b52ffb25e47924b7f4cd34909d80e625ef105c339`)
+> - prefix-head: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-prefix-head\prefix_level0.pt` (step 20000, SHA256 `ec40be37e4abf6d8a06d7343a9a1b1c85b572943c61428027905acb75fca1eb4`)
+> - generator: `E:\Project\ncm-iwsp-gpt1-model-n-0.2\latest.pt` (adopted, step 108000, SHA256 `5c839e5653621f052c7383495b85ffe200dc00f87aafd4cebec61256007b7c14`)
+> - Infini (only when a case needs it): `E:\Project\ncm-iwsp-gpt1-model-n-0.2-infini\latest.pt` (step 30000)
+>
+> `configs/target_phase3.yaml` is only an architecture config filename, not phase-3 weights. Recorded splice7–10 or official 0.1 scores in these files are historical and must not be rewritten. Do not modify official 0.1, `official_chat.sh`, splice10, or the frozen weights themselves. If a case still requires `MODEL_NAME` to be `Model N 0.2`, or `__version__` to be `0.1.0`, that is a source-constant check, not a redirect of the system under test back to 0.1.
 
-本檔驗證工具與技能並存：可見回覆維持 grounded 工具回覆；技能 `tool` 提示不取代路由；沒有第二套 orchestrator。
+This document is a test specification for **NCM iWSP GPT1 Tester**, not executed results. Official 0.1 chat, splice10, and weights must not be changed by these cases. Live `skill_chat.sh` generation has not been run yet on a machine with a full checkpoint; do not treat expected behavior as actual model output, token counts, or scores. Corresponds to merged [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19) (merge `1fc681e`, 2026-12-01 23:21 HKT) and [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22) (merge `2b4260e`, 2026-12-02 07:25 HKT).This document verifies that tools and skills coexist: visible responses maintain grounded tool responses; skill `tool` prompts do not replace routing; there is no second orchestrator.
 
-## TC-061 --skills 不自動開啟 --tools
+## TC-061 --skills does not automatically enable --tools
 - Feature: tools-plus-skills
-- Preconditions: 在套件工作目錄檢查腳本、CLI 與設定；不必開啟 generator checkpoint。不得改動官方 0.1 權重、splice10 或程式庫。
-- Input: 解析只含 `--skills --skills-dir skills` 的命令列（另加 official-chat 必填參數），不傳 `--tools`。
-- Expected skill loaded: 無
-- Expected behavior: `args.tools` 必須仍為 false。`--skills` 使用既有 tool splice hook，但工具呼叫保持關閉，除非另外開啟 `--tools`（thinking 路徑既有的內建工具路由不在本案例範圍，見 TC-060）。
-- Pass criteria: CLI 中 `tools is False`、`skills is True`。
+- Preconditions: Check scripts, CLI, and settings in the package working directory; generator checkpoint does not need to be enabled. No modifications may be made to official 0.1 weights, splice10, or the library.
+- Input: Parse the command line containing only `--skills --skills-dir skills` (plus the official-chat required parameter), without passing `--tools`.
+- Expected skill loaded: none
+- Expected behavior: `args.tools` must remain false. `--skills` uses the existing tool splice hook, but tool calls remain turned off unless `--tools` is additionally enabled (thinking paths to existing built-in tool routes is outside the scope of this case, see TC-060).
+- Pass criteria: `tools is False`, `skills is True` in CLI.
 
-## TC-062 工具與技能同時適用時可見回覆維持 grounded 工具回覆
+## TC-062 When tools and skills are applied at the same time, the visible reply remains grounded. The tool reply
 - Feature: tools-plus-skills
-- Preconditions: 已同時啟用 thinking（或 decode 工具路徑）與 `--skills`；技能庫為 fixture。本案例為規格。
-- Input: 使用者提示：`What is 2 + 2?`。對照 `skills_enabled=False` 的同一提示。
+- Preconditions: Both thinking (or decode toolpath) and `--skills` are enabled; the skill library is fixture. This case is a specification.
+- Input: User tip: `What is 2 + 2?`. Contrast the same tip with `skills_enabled=False`.
 - Expected skill loaded: small-sum
-- Expected behavior: 可見回覆必須與不加技能時相同，並含 grounded 結果 `4`。技能可載入為 planner 上下文。
-- Pass criteria: 兩次 visible 相同；含 `4`；載入 `small-sum`。
+- Expected behavior: The visible reply must be the same as without the skill, and include a grounded result of `4`. Skills can be loaded as planner contexts.
+- Pass criteria: Both times visible are the same; contain `4`; load `small-sum`.
 
-## TC-063 技能 body 不複製到可見句
+## TC-063 Skill body is not copied to visible sentences
 - Feature: tools-plus-skills
-- Preconditions: 已同時啟用 `--thinking` 與 `--skills`；技能庫為 `tests/fixtures/skills/`，不是官方套件。選取應在 thinking 路徑、concept 階段展開之後進行。本案例為規格。
-- Input: 使用者提示：`What time is it?`（可用固定時鐘 2026-11-29 09:00 HKT）。
+- Preconditions: Both `--thinking` and `--skills` have been enabled; the skill library is `tests/fixtures/skills/`, which is not an official package. The selection should be made after the thinking path and concept stage are expanded. This case is a specification.
+- Input: User prompt: `What time is it?` (fixed clock available 2026-11-29 09:00 HKT).
 - Expected skill loaded: hk-clock
-- Expected behavior: 應路由 `current_datetime` 並載入 `hk-clock`。可見回覆含時間（例如 `09:00`），不得含 `BODY_HK_CLOCK_SKILL`。
-- Pass criteria: 工具為 `current_datetime`；技能為 `hk-clock`；visible 含時間、不含技能 body。
+- Expected behavior: `current_datetime` should be routed and `hk-clock` should be loaded. It can be seen that the reply contains time (for example `09:00`) and cannot contain `BODY_HK_CLOCK_SKILL`.
+- Pass criteria: The tool is `current_datetime`; the skill is `hk-clock`; visible includes time and does not include skill body.
 
-## TC-064 技能 tool 提示不取代工具路由
+## TC-064 Skill tool prompts do not replace tool routing
 - Feature: tools-plus-skills
-- Preconditions: 已啟用 `--skills`；技能庫為本案例所述的臨時測試目錄（非官方 50 項）。無效庫必須在開啟 generator checkpoint 之前失敗。本案例為規格。
-- Input: 臨時庫技能 `clock-hint` 的 trigger 為 `what time is it`，`tool: calculator`。使用者提示：`What time is it?`（固定時鐘 2026-11-29 09:00 HKT），thinking 與 skills 開啟。
+- Preconditions: `--skills` is enabled; the skills library is the temporary test directory described in this case (unofficial 50 items). Invalid libraries must fail before enabling generator checkpoint. This case is a specification.
+- Input: The trigger of the temporary library skill `clock-hint` is `what time is it`, `tool: calculator`. User prompt: `What time is it?` (fixed clock 2026-11-29 09:00 HKT), thinking and skills are enabled.
 - Expected skill loaded: clock-hint
-- Expected behavior: 即使技能 frontmatter 把 tool 提示設成 `calculator`，路由仍應呼叫 `current_datetime`，不得改呼叫 `calculator`。可見回覆含 `09:00`，不含技能 body。技能提示不取代工具路由。
-- Pass criteria: 呼叫清單為 `[current_datetime]`；`skill_tool` 可為 `calculator`，但不影響路由。
+- Expected behavior: Even if the skill frontmatter sets the tool prompt to `calculator`, the route should still call `current_datetime` and must not call `calculator` instead. It can be seen that the reply contains `09:00` and does not include the skill body. Skill tips do not replace tool routing.
+- Pass criteria: The call list is `[current_datetime]`; `skill_tool` can be `calculator`, but does not affect routing.
 
-## TC-065 官方 deep-research-protocol 的 web_search 提示不強制搜尋
+## TC-065 The official deep-research-protocol's web_search prompt does not force search
 - Feature: tools-plus-skills
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 只開 `--skills`、不開 `--tools`（且不走會自行呼叫工具的 thinking 斷言時，使用 decode 掛鉤 `prepare_decode_turn(..., tools_enabled=False, skills_enabled=True)`）。使用者提示：`I need a literature review of competing explanations, with a rule for enough evidence to stop.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: Only enable `--skills` and not `--tools` (and do not use the decode hook `prepare_decode_turn(..., tools_enabled=False, skills_enabled=True)` when not using the thinking assertion that will call the tool by itself). User tip: `I need a literature review of competing explanations, with a rule for enough evidence to stop.`
 - Expected skill loaded: deep-research-protocol
-- Expected behavior: 應載入 `deep-research-protocol`（其 `tool: web_search` 僅為提示）。在 `tools_enabled=False` 時不得因為該提示就發起 `web_search`。沒有已註冊的 live search vendor。
-- Pass criteria: 載入該技能；工具呼叫清單為空。
+- Expected behavior: `deep-research-protocol` should be loaded (its `tool: web_search` is a hint only). `web_search` must not be initiated because of this prompt when `tools_enabled=False`. There is no registered live search vendor.
+- Pass criteria: Loading this skill; tool call list is empty.
 
-## TC-066 office 技能沒有 tool 欄位也不因載入而呼叫工具
+## TC-066 Office skills do not have a tool field and do not call tools due to loading.
 - Feature: tools-plus-skills
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Walk me through how to merge pdf files and then ocr pdf the scanned pages.`；`prepare_decode_turn(..., tools_enabled=False, skills_enabled=True, skills_dir=官方庫)`。
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User tip: `Walk me through how to merge pdf files and then ocr pdf the scanned pages.`; `prepare_decode_turn(..., tools_enabled=False, skills_enabled=True, skills_dir=official library)`.
 - Expected skill loaded: pdf
-- Expected behavior: `pdf` 沒有 `tool` 欄位。載入該技能不得產生工具呼叫，也不得聲稱已寫出 PDF。
-- Pass criteria: 載入 `pdf` 且 `tool is None`；呼叫清單為空。
+- Expected behavior: `pdf` has no `tool` field. Loading this skill must not produce a tool call or claim to have written the PDF.
+- Pass criteria: Loading `pdf` and `tool is None`; the call list is empty.
 
-## TC-067 decode 掛鉤在 tools 與 skills 同時開啟時 selected_by 為 decode
+## TC-067 When the decode hook is enabled at the same time as tools and skills, selected_by is decode.
 - Feature: tools-plus-skills
-- Preconditions: 已啟用 `--tools` 與 `--skills`；技能庫為 fixture。本案例為規格。
-- Input: 等價於 `prepare_decode_turn("What is 2 + 2?", tools_enabled=True, skills_enabled=True, skills_dir=FIXTURE)`。
+- Preconditions: `--tools` and `--skills` are enabled; the skill library is a fixture. This case is a specification.
+- Input: Equivalent to `prepare_decode_turn("What is 2 + 2?", tools_enabled=True, skills_enabled=True, skills_dir=FIXTURE)`.
 - Expected skill loaded: small-sum
-- Expected behavior: 應載入 `small-sum`，`selected_by == "decode"`，並路由 `calculator`。可見回覆與不加技能時相同。
-- Pass criteria: 上述三項全部成立。
+- Expected behavior: Should load `small-sum`, `selected_by == "decode"`, and route `calculator`. It can be seen that the reply is the same as without adding skills.
+- Pass criteria: All three of the above are true.
 
-## TC-068 搜尋與抓取預設停在 fixture，無 live vendor
+## TC-068 Search and crawl defaults to stop at fixture, no live vendor
 - Feature: tools-plus-skills
-- Preconditions: 在套件工作目錄檢查腳本、CLI 與設定；不必開啟 generator checkpoint。不得改動官方 0.1 權重、splice10 或程式庫。
-- Input: 查閱 `docs/skills.md` 與工具後端註冊：在未注入搜尋後端時，對需要 `web_search`／`fetch_url` 的提示（可搭配 `--tools --skills`）觀察路由。
-- Expected skill loaded: 無（本案例先驗證後端契約；若提示同時命中 `deep-research-protocol` 則見 TC-065）
-- Expected behavior: 文件載明：Search and fetch stay on fixtures unless a backend is injected. No live search vendor is registered。測試不得連外網，也不得把技能 tool 提示當成已執行的即時搜尋。
-- Pass criteria: 未注入後端時沒有對外 live search；文件與實作一致。
+- Preconditions: Check scripts, CLI, and settings in the package working directory; generator checkpoint does not need to be enabled. No modifications may be made to official 0.1 weights, splice10, or the library.
+- Input: Check `docs/skills.md` and tool backend registration: when the search backend is not injected, observe the route for the prompt that requires `web_search`/`fetch_url` (can be used with `--tools --skills`).
+- Expected skill loaded: None (in this case, verify the backend contract first; if the prompt hits `deep-research-protocol` at the same time, see TC-065)
+- Expected behavior: The document states: Search and fetch stay on fixtures unless a backend is injected. No live search vendor is registered. The test must not be connected to the external network, and the skill tool prompt must not be regarded as a real-time search that has been executed.
+- Pass criteria: There is no external live search when the backend is not injected; the file is consistent with the implementation.
 
-## TC-069 planner extra 含工具結果但不把技能正文併入 composed_body
+## TC-069 planner extra contains tool results but does not incorporate the skill body into composed_body
 - Feature: tools-plus-skills
-- Preconditions: 已啟用 tools 與 skills；技能庫為 fixture。本案例為規格。
-- Input: 使用者提示：`What is 2 + 2?`；檢查 `planner_extra_from_tool(outcome, skill)`。
+- Preconditions: Tools and skills are enabled; the skills library is fixture. This case is a specification.
+- Input: User tip: `What is 2 + 2?`; check `planner_extra_from_tool(outcome, skill)`.
 - Expected skill loaded: small-sum
-- Expected behavior: `composed_body` 可含工具結果（例如 `4`），但不得含技能 body 標記。該標記只出現在 `skill_text`。
-- Pass criteria: composed_body 含 `4`、不含技能 body；skill_text 含技能 body。
+- Expected behavior: `composed_body` can contain tool results (e.g. `4`), but must not contain skill body tags. This tag only appears in `skill_text`.
+- Pass criteria: composed_body contains `4` and does not contain skill body; skill_text contains skill body.
 
-## TC-070 工具加技能仍不寫入 residual codes 或權重
+## TC-070 Tools and skills still do not write residual codes or weights
 - Feature: tools-plus-skills
-- Preconditions: 在套件工作目錄檢查腳本、CLI 與設定；不必開啟 generator checkpoint。不得改動官方 0.1 權重、splice10 或程式庫。
-- Input: 在 fixture 上跑 `What is 2 + 2?` 的工具加技能組裝（單元測試層即可），並檢查技能模組源碼契約。
+- Preconditions: Check scripts, CLI, and settings in the package working directory; generator checkpoint does not need to be enabled. No modifications may be made to official 0.1 weights, splice10, or the library.
+- Input: Run the `What is 2 + 2?` tool plus skill assembly on the fixture (the unit test layer is enough), and check the skill module source code contract.
 - Expected skill loaded: small-sum
-- Expected behavior: 可見 grounded 回覆可存在，但技能文字不得寫入 residual VQ codes、凍結權重或 generator SFT／LoRA。`predict_level0` 仍為 false。
-- Pass criteria: 無權重寫入；契約檢查通過。
+- Expected behavior: It can be seen that grounded replies can exist, but skill text must not be written to residual VQ codes, frozen weights, or generator SFT/LoRA. `predict_level0` remains false.
+- Pass criteria: No weight is written; contract check passed.

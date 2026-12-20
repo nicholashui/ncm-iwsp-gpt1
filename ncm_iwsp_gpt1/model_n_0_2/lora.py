@@ -51,11 +51,15 @@ def install_lora(model: nn.Module, names: tuple[str, ...] | list[str], rank: int
     """Wrap named linear leaves. Returns the dotted names that were wrapped."""
     wanted = {str(name) for name in names}
     targets = []
+    seen_wanted = False
     for module_name, module in model.named_modules():
         if not module_name:
             continue
         leaf = module_name.split(".")[-1]
-        if leaf in wanted and isinstance(module, nn.Linear):
+        if leaf not in wanted:
+            continue
+        if isinstance(module, (nn.Linear, LoRALinear)):
+            seen_wanted = True
             targets.append(module_name)
     if not targets:
         raise PlannerGrpoError(
@@ -67,10 +71,16 @@ def install_lora(model: nn.Module, names: tuple[str, ...] | list[str], rank: int
         current = getattr(parent, leaf)
         if isinstance(current, LoRALinear):
             continue
+        if not isinstance(current, nn.Linear):
+            continue
         setattr(parent, leaf, LoRALinear(current, rank, alpha))
         wrapped.append(module_name)
     if not wrapped:
-        raise PlannerGrpoError("LoRA targets were already wrapped")
+        if seen_wanted:
+            raise PlannerGrpoError("LoRA targets were already wrapped")
+        raise PlannerGrpoError(
+            "no Linear modules named %s on this planner copy" % (sorted(wanted),)
+        )
     return wrapped
 
 

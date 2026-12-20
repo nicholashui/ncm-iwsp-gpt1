@@ -4,4 +4,4 @@
 
 These are an evaluation plan for the default-off Phase 1 multi-level concept interpretability preview (PR #23), not completed scores on a converted 12-layer / 768-d checkpoint. Do not grade random-init smoke runs as knowledge success or failure.
 
-This pack does not change official Model N 0.1 artifacts, `official_chat.sh`, or splice10.
+This pack does not change official Model N 0.2 artifacts, `official_chat.sh`, or splice10.

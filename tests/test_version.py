@@ -8,4 +8,4 @@ def test_version_stays_0_1_0():
 
 
 def test_model_n_display_name():
-    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.1"
+    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.2"

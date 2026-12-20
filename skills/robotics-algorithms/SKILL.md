@@ -1,6 +1,6 @@
 ---
 name: robotics-algorithms
-description: "Use for motion planning, configuration space, sampling planners such as PRM or RRT, or locomotion planning discussions — not for commanding a live robot without a specified interface."
+description: "Use for motion planning, configuration space, PRM/RRT, or locomotion planning — not live robot command, DAG confirmation timeouts, causal protocol gates, or system-prompt policy disputes."
 triggers:
   - "motion planning"
   - "configuration space"

@@ -22,7 +22,7 @@ Two lines must not be mixed:
 - **NCM-GPT1** is the gradient-trained Next-Concept Model in `nicholashui/ncm-gpt1`.
   It is not a 2018 OpenAI GPT-1 weight port.
 - **NCM-iWSP-GPT1** is this repo. Official readable chat was frozen as
-  **Model N 0.1** on 2026-11-29 (decode-side splice). **Model N 0.2** is the
+  **Model N 0.2** on 2026-11-29 (decode-side splice). **Model N 0.2** is the
   default-off preview path on the same NCM backbone (thinking, tools, skills,
   RSI, memory; Infini-attention and OpenWebText weights are *not* official).
 
@@ -120,7 +120,7 @@ packed_windows, or splice7/8/9/10.
 ## Recommended next phase
 
 1. Wire a converted or ssunroll2-class checkpoint (in a *new* directory) and
-   rerun the slice on real codes, still without touching Model N 0.1.
+   rerun the slice on real codes, still without touching Model N 0.2.
 2. Add prefix-head level-0 hooks and, only if approved, read-only planner hooks
    on a *copy* of the decode-side TinyLlama path.
 3. Generator-site patching (block residual, head, MLP) and a coarse-to-fine

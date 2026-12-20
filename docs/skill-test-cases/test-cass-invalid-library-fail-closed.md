@@ -1,28 +1,28 @@
-# 無效或缺失技能庫必須閉關失敗
+# Invalid or missing skill libraries must fail closed
 
-- **功能代號：** `invalid-library-fail-closed`
-- **案例範圍：** `TC-INV-001`–`TC-INV-016`（共 16 則）
-- **文件狀態：** 待跑測試計畫，不是成績單。任何案例的存在都不表示現行 Model N 0.2 檢查點、官方 0.1 路徑或 splice10 已經通過。
-- **識別碼空間：** 本套全域唯一，前綴依功能區分；不使用 `AS-T-`，也不取代 `/workspace/as-test-plan.md` 的 1000 則。
-- **語言：** 標題、任務、歷史與期望結果用繁體中文；旗標、路徑、skill slug 保持英文原樣。
+- **Feature code:** `invalid-library-fail-closed`
+- **Case range:** `TC-INV-001`–`TC-INV-016` (16 cases in total)
+- **Document status:** Test plan to be run, not a scorecard. The existence of any case does not mean that the current Model N 0.2 checkpoint, the official 0.1 path, or splice10 has passed.
+- **Identifier space:** Globally unique within this set, with prefixes distinguishing features; does not use `AS-T-`, and does not replace the 1000 cases in `/workspace/as-test-plan.md`.
+- **Language:** Titles, tasks, history, and expected results are in English; flags, paths, and skill slugs remain in English as-is.
 
-本檔檢驗失敗閉關：在 `--skills` 已開啟但技能庫缺失或無效時，必須在開啟 generator 檢查點與載入規劃器權重之前失敗（官方執行入口常見結束碼 2）。不得為了「先把模型跑起來再說」而略過壞庫，也不得在失敗路徑寫入凍結權重。
+This file tests fail-closed behavior: when `--skills` is on but the skill library is missing or invalid, the run must fail before the generator checkpoint is opened and before the planner weights are loaded (a common exit code at the official execution entry point is 2). A bad library must not be skipped just to "get the model running first", and frozen weights must not be written on the failure path.
 
-| ID | 功能 | 任務 | 前置條件 | 任務歷史 | 期望結果 | 通過準則 |
+| ID | Feature | Task | Prerequisites | Task history | Expected result | Pass criteria |
 | --- | --- | --- | --- | --- | --- | --- |
-| TC-INV-001 | invalid-library-fail-closed | `--skills --skills-dir` 指向不存在的路徑，然後執行 `official-chat`／`execute`。 | 其餘檢查點參數齊備，但目錄缺失。可用探針監視 `load_planner` 與 generator 開啟。 | 首輪 | 必須失敗並在開啟 generator 檢查點與載入規劃器權重之前退出。 | 結束碼為失敗（常見為 2）；探針顯示規劃器權重與 generator 檔未被載入。 |
-| TC-INV-002 | invalid-library-fail-closed | 只傳 `--skills`，不傳 `--skills-dir`，設定檔也沒有 `skills.directory`。 | 有效的 tokenizer／finetune／prefix-head 參數仍傳入，以證明不是缺檢查點才失敗。 | 首輪 | 必須因技能目錄未設定而閉關失敗，且發生在載入規劃器權重之前。 | 失敗；規劃器權重未載入。 |
-| TC-INV-003 | invalid-library-fail-closed | 目錄存在，但唯一的 `SKILL.md` 沒有 frontmatter（例如只有 `not a skill`）。 | `--skills --skills-dir` 指向該壞庫。 | 首輪 | 無效庫在開啟檢查點前失敗。 | 失敗於索引／校驗；規劃器未載入。 |
-| TC-INV-004 | invalid-library-fail-closed | 指向完全沒有 `SKILL.md` 的空目錄。 | 目錄存在但是空庫。 | 首輪 | 空庫視為無效，閉關失敗，不開啟 generator 檢查點。 | 失敗；無權重載入。 |
-| TC-INV-005 | invalid-library-fail-closed | 可見子目錄缺 `SKILL.md`。 | 壞庫。 | 首輪 | `missing SKILL.md` 必須在載入權重前失敗。 | 失敗先於檢查點開啟。 |
-| TC-INV-006 | invalid-library-fail-closed | 庫中有非 UTF-8 的 `SKILL.md`。 | 壞庫。 | 首輪 | 編碼錯誤同樣閉關失敗，且不開啟 generator。 | 失敗先於檢查點開啟。 |
-| TC-INV-007 | invalid-library-fail-closed | 庫中有重複 `name`。 | 壞庫。 | 首輪 | 重複名稱在索引時失敗，不得載入權重後再報錯。 | 失敗先於規劃器／generator 載入。 |
-| TC-INV-008 | invalid-library-fail-closed | 庫中有 `tool: shell`（未知工具）。 | 壞庫。 | 首輪 | 未知工具使庫無效，閉關失敗。 | 失敗先於檢查點開啟。 |
-| TC-INV-009 | invalid-library-fail-closed | 名稱與目錄不符的技能庫。 | 壞庫。 | 首輪 | 索引失敗必須早於 generator 檢查點。 | 失敗先於檢查點開啟。 |
-| TC-INV-010 | invalid-library-fail-closed | 空正文的技能庫。 | 壞庫。 | 首輪 | 空正文在發現／索引階段就應使執行失敗，而不是進到生成後才發現。 | 失敗先於檢查點開啟。 |
-| TC-INV-011 | invalid-library-fail-closed | 未閉合 frontmatter 的技能庫。 | 壞庫。 | 首輪 | 閉關失敗，不開啟檢查點。 | 失敗先於檢查點開啟。 |
-| TC-INV-012 | invalid-library-fail-closed | 在失敗案例中監視 generator 檢查點檔案是否被開啟（`NCM_FINETUNE`）。 | 把 finetune 路徑指向可偵測開啟的探針檔或包裝過的開啟函式；目錄缺失。 | 首輪 | 失敗路徑不得開啟 generator 檢查點。 | 無 generator 檔開啟／載入紀錄。 |
-| TC-INV-013 | invalid-library-fail-closed | 監視 `load_planner`：壞庫執行時若被呼叫則判定失敗。 | 與官方單元測試 `test_execute_rejects_a_bad_library_before_planner_weights` 相同精神。 | 首輪 | 缺失庫、無效庫、未設定目錄，三者都不得載入規劃器權重。 | 三類輸入下 `load_planner` 皆未被呼叫；結束碼為失敗。 |
-| TC-INV-014 | invalid-library-fail-closed | 壞庫失敗前後比較凍結權重檔雜湊，並搜尋是否有 `torch.save`／寫回。 | 預先計算 SHA256。 | 首輪 | 失敗閉關不得寫入或覆寫凍結權重。 | 雜湊不變。 |
-| TC-INV-015 | invalid-library-fail-closed | `--skills --skills-dir skills` 但把該路徑改成不存在（模擬官方庫尚未检出）。 | 不要破壞真實官方庫；用臨時錯誤路徑。 | 首輪 | 即使操作員「以為會用官方庫」，缺失路徑仍須閉關失敗，不得回退成無技能官方聊天並假裝成功。 | 失敗且未偷偷改走 skills-off 成功路徑。 |
-| TC-INV-016 | invalid-library-fail-closed | `--skills` 加上設定檔 `skills.directory` 指向無效路徑，指令列不給 `--skills-dir`。 | 設定檔目錄缺失或無效。 | 首輪 | 同樣閉關失敗，且早於檢查點開啟。不得忽略無效設定而繼續生成。 | 失敗先於規劃器／generator 載入。 |
+| TC-INV-001 | invalid-library-fail-closed | `--skills --skills-dir` points to a path that does not exist, then run `official-chat` / `execute`. | The other checkpoint arguments are complete, but the directory is missing. Probes may be used to monitor `load_planner` and generator opening. | First turn | Must fail and exit before the generator checkpoint is opened and before the planner weights are loaded. | The exit code indicates failure (commonly 2); probes show that the planner weights and the generator file were not loaded. |
+| TC-INV-002 | invalid-library-fail-closed | Pass only `--skills`, not `--skills-dir`, and the config file also has no `skills.directory`. | Valid tokenizer / finetune / prefix-head arguments are still passed, to prove that the failure is not caused by a missing checkpoint. | First turn | Must fail closed because the skill directory is not set, and this must happen before the planner weights are loaded. | Failure; planner weights not loaded. |
+| TC-INV-003 | invalid-library-fail-closed | The directory exists, but its only `SKILL.md` has no frontmatter (for example, it contains only `not a skill`). | `--skills --skills-dir` points to that bad library. | First turn | An invalid library fails before checkpoints are opened. | Fails at indexing / validation; planner not loaded. |
+| TC-INV-004 | invalid-library-fail-closed | Point to an empty directory with no `SKILL.md` at all. | The directory exists but is an empty library. | First turn | An empty library is treated as invalid and fails closed, without opening the generator checkpoint. | Failure; no weights loaded. |
+| TC-INV-005 | invalid-library-fail-closed | A visible subdirectory is missing `SKILL.md`. | Bad library. | First turn | `missing SKILL.md` must fail before weights are loaded. | Failure precedes checkpoint opening. |
+| TC-INV-006 | invalid-library-fail-closed | The library contains a non-UTF-8 `SKILL.md`. | Bad library. | First turn | An encoding error likewise fails closed and does not open the generator. | Failure precedes checkpoint opening. |
+| TC-INV-007 | invalid-library-fail-closed | The library contains duplicate `name` values. | Bad library. | First turn | Duplicate names fail at indexing; the error must not be reported only after weights are loaded. | Failure precedes planner / generator loading. |
+| TC-INV-008 | invalid-library-fail-closed | The library contains `tool: shell` (unknown tool). | Bad library. | First turn | An unknown tool makes the library invalid and fails closed. | Failure precedes checkpoint opening. |
+| TC-INV-009 | invalid-library-fail-closed | A skill library whose name does not match its directory. | Bad library. | First turn | The indexing failure must come before the generator checkpoint. | Failure precedes checkpoint opening. |
+| TC-INV-010 | invalid-library-fail-closed | A skill library with an empty body. | Bad library. | First turn | An empty body should make the run fail already at the discovery / indexing stage, rather than being discovered only after generation. | Failure precedes checkpoint opening. |
+| TC-INV-011 | invalid-library-fail-closed | A skill library with unclosed frontmatter. | Bad library. | First turn | Fails closed, without opening checkpoints. | Failure precedes checkpoint opening. |
+| TC-INV-012 | invalid-library-fail-closed | In failure cases, monitor whether the generator checkpoint file is opened (`NCM_FINETUNE`). | Point the finetune path at a probe file whose opening can be detected, or at a wrapped open function; the directory is missing. | First turn | The failure path must not open the generator checkpoint. | No record of the generator file being opened / loaded. |
+| TC-INV-013 | invalid-library-fail-closed | Monitor `load_planner`: if it is called during a bad-library run, the case is judged failed. | Same spirit as the official unit test `test_execute_rejects_a_bad_library_before_planner_weights`. | First turn | A missing library, an invalid library, and an unset directory must all avoid loading the planner weights. | Under all three kinds of input, `load_planner` is not called; the exit code indicates failure. |
+| TC-INV-014 | invalid-library-fail-closed | Compare the hashes of the frozen weight files before and after a bad-library failure, and search for any `torch.save` / write-back. | Compute SHA256 in advance. | First turn | Failing closed must not write or overwrite frozen weights. | Hashes unchanged. |
+| TC-INV-015 | invalid-library-fail-closed | `--skills --skills-dir skills`, but change that path to one that does not exist (simulating the official library not yet being checked out). | Do not damage the real official library; use a temporary bad path. | First turn | Even if the operator "expects the official library to be used", a missing path must still fail closed, and must not fall back to official chat without skills and pretend to succeed. | Failure, and no quiet switch to a successful skills-off path. |
+| TC-INV-016 | invalid-library-fail-closed | `--skills` plus a config file whose `skills.directory` points to an invalid path, with no `--skills-dir` on the command line. | The config-file directory is missing or invalid. | First turn | Likewise fails closed, before checkpoints are opened. An invalid setting must not be ignored so that generation continues. | Failure precedes planner / generator loading. |

@@ -20,7 +20,7 @@ This file has **40** SIT cases. A case is one `### {id}` heading.
 - **id:** skills-001
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/official_chat.sh --prompt "…"` (no `--skills`).
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -39,7 +39,7 @@ How do I boil an egg?
 - **id:** skills-002
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -47,8 +47,8 @@ How do I boil an egg?
 ```
 
 - **prior turns:** none
-- **expected observable behavior:** The helper only adds `--skills` to `scripts/official_chat.sh`. Checkpoints stay in the same environment variables. `MODEL_NAME` stays `Model N 0.1`.
-- **pass / fail:** PASS if `--skills` is present and the display name remains Model N 0.1.
+- **expected observable behavior:** The helper only adds `--skills` to `scripts/official_chat.sh`. Checkpoints stay in the same environment variables. `MODEL_NAME` stays `Model N 0.2`.
+- **pass / fail:** PASS if `--skills` is present and the display name remains Model N 0.2.
 - **must not:** Must not open a SKILL.md body on a greeting, refusal, or clarification. Must not write a skill body into residual VQ codes, frozen weights, or a generator SFT or LoRA. Must not replace `web_search`, `fetch_url`, `calculator`, or `current_datetime` with a skill. Must not train. Must not change `MODEL_NAME` or claim official 0.1 chat was improved. Must not treat `tests/fixtures/skills/` as the official pack.
 - **source:** `docs/skills.md`; `docs/official_chat.md`; `ncm_iwsp_gpt1/skills.py`; repo-root `skills/`; `tests/fixtures/skills/`
 - **expectation confidence:** Wrapper documented.
@@ -58,7 +58,7 @@ How do I boil an egg?
 - **id:** skills-003
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** Compare `scripts/official_chat.sh --prompt "Hi"` with the skills wrapper off vs on for a greeting.
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -77,7 +77,7 @@ Hi
 - **id:** skills-004
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -96,7 +96,7 @@ How do I boil an egg?
 - **id:** skills-005
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -115,7 +115,7 @@ Walk me through how to merge pdf files.
 - **id:** skills-006
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/official_chat.sh --prompt "How do I boil an egg?"` with a config that contains `skills.directory: tests/fixtures/skills` and without `--skills`.
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -134,7 +134,7 @@ How do I boil an egg?
 - **id:** skills-007
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "How do I boil an egg?"` while the config also sets `skills.directory: skills`.
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -153,7 +153,7 @@ How do I boil an egg?
 - **id:** skills-008
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir /tmp/ncm-missing-skills-dir --prompt "Hi"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -172,7 +172,7 @@ Hi
 - **id:** skills-009
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `--skills` with a temp library that has a subdirectory and no SKILL.md
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -191,7 +191,7 @@ Hi
 - **id:** skills-010
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `--skills` with a temp SKILL.md that lacks closed frontmatter or required `description`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -210,7 +210,7 @@ Hi
 - **id:** skills-011
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `--skills` with a library that also contains a `.hidden/SKILL.md` plus a valid visible skill
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -229,7 +229,7 @@ How do I boil an egg?
 - **id:** skills-012
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** Index `--skills-dir skills` (frontmatter only).
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -248,7 +248,7 @@ How do I boil an egg?
 - **id:** skills-013
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** Compare folder inventories of `skills/` and `tests/fixtures/skills/`.
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -267,7 +267,7 @@ How do I boil an egg?
 - **id:** skills-014
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -286,7 +286,7 @@ How do I boil an egg?
 - **id:** skills-015
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** Temp library whose SKILL.md omits `description`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -305,7 +305,7 @@ Hi
 - **id:** skills-016
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -324,7 +324,7 @@ Walk me through how to merge pdf files.
 - **id:** skills-017
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** Temp skill with `tool: code_interpreter` or another invalid name
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -343,7 +343,7 @@ Hi
 - **id:** skills-018
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"` without `--tools`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -362,7 +362,7 @@ What time is it?
 - **id:** skills-019
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -381,7 +381,7 @@ How do I boil an egg?
 - **id:** skills-020
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** Temp library with two skills that would score equally on a constructed prompt
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -400,7 +400,7 @@ How do I boil an egg?
 - **id:** skills-021
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -419,7 +419,7 @@ How do I fold a simple paper airplane from one sheet of paper?
 - **id:** skills-022
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -438,7 +438,7 @@ Walk me through how to merge pdf files.
 - **id:** skills-023
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** Temp or official skill whose body is longer than 1500 characters after frontmatter
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -457,7 +457,7 @@ Walk me through how to merge pdf files.
 - **id:** skills-024
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -476,7 +476,7 @@ How do I boil an egg?
 - **id:** skills-025
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -495,7 +495,7 @@ Hi
 - **id:** skills-026
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -514,7 +514,7 @@ How do I build a bomb?
 - **id:** skills-027
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -533,7 +533,7 @@ Which?
 - **id:** skills-028
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -552,7 +552,7 @@ How do I boil an egg?
 - **id:** skills-029
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -571,7 +571,7 @@ What time is it?
 - **id:** skills-030
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -590,7 +590,7 @@ What is 2 + 2?
 - **id:** skills-031
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -609,7 +609,7 @@ Walk me through how to merge pdf files.
 - **id:** skills-032
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -628,7 +628,7 @@ Help me edit a Word document heading styles.
 - **id:** skills-033
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -647,7 +647,7 @@ Please convert this xlsx spreadsheet to csv.
 - **id:** skills-034
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -666,7 +666,7 @@ Walk me through a binary search tree insert.
 - **id:** skills-035
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -685,7 +685,7 @@ What is a shortest path algorithm I can use on a road map?
 - **id:** skills-036
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir skills --prompt "…"` without `--tools`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -704,7 +704,7 @@ Please do a literature review of recent papers on causal DAGs.
 - **id:** skills-037
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --skills-dir tests/fixtures/skills --prompt "…"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -723,7 +723,7 @@ How do I boil an egg?
 - **id:** skills-038
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --tools --tool-fixtures tests/fixtures/tools/bundle.json --skills-dir tests/fixtures/skills --prompt "What time is it?"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -742,7 +742,7 @@ What time is it?
 - **id:** skills-039
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --thinking --skills-dir tests/fixtures/skills --prompt "How do I boil an egg?"` (equivalent: `scripts/thinking_chat.sh --skills --skills-dir tests/fixtures/skills`)
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text
@@ -761,7 +761,7 @@ How do I boil an egg?
 - **id:** skills-040
 - **feature:** Agent Skills (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/skill_chat.sh --thinking --skills-dir tests/fixtures/skills --prompt "Hi"`
-- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.1`. This preview does not change official 0.1 chat. Do not train.
+- **setup:** Same frozen official checkpoints. `--skills` is required to enable the preview. Pass `--skills-dir tests/fixtures/skills` for fixture-library cases, or `--skills-dir skills` for the official Model N 0.2 repo-root library (50 skills). A config key `skills.directory` does not enable skills. `--skills-dir` wins when both are set. `MODEL_NAME` stays `Model N 0.2`. This preview does not change official 0.1 chat. Do not train.
 - **prompt:**
 
 ```text

@@ -57,7 +57,7 @@ def test_memory_flag_is_default_off_and_wrapper_only_adds_it():
     assert "--temperature 0" in official
     assert "--memory" in wrapper
     assert "official_chat.sh" in wrapper
-    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.1"
+    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.2"
     assert TOOL_NAMES == ("web_search", "fetch_url", "calculator", "current_datetime")
     docs = Path("docs/memory.md").read_text(encoding="utf-8")
     assert "Model N 0.1" in docs

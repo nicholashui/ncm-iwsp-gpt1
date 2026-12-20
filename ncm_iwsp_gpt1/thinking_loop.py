@@ -28,6 +28,8 @@ from ncm_iwsp_gpt1.reply_policy import (
     finance_caution_reply,
     gap_question,
     in_character_social,
+    n02_no_hardcode,
+    set_n02_no_hardcode,
     phatic_fallback,
     is_underspecified,
     medical_boundary_reply,
@@ -85,24 +87,27 @@ _PHATIC_CUE = re.compile(
     r"\b(?:hi|hello|hey|hiya|bye|goodbye|thanks|thank you|cheers|"
     r"good (?:morning|afternoon|evening|night)|goodnight|"
     r"you there|you around|miss me|saying hi|say hi|say hello|"
-    r"just saying|heading (?:to bed|out)|logging off|"
+    r"just saying hi|just waving|heading (?:to bed|out)|logging off|"
     r"have a (?:good|nice|safe|great)|catch you|see you|"
     r"nice talking|take care|wish me luck|knock knock|"
-    r"just (?:got|finished|landed|wanted|waving)|"
-    r"the weather is|it(?:'s| is) (?:raining|chilly|monday|friday|late|sticky)|"
     r"good weekend|happy friday|long time no|"
     r"have to go|have to run|"
-    r"unwinding|stuck in a queue|done for the day|start over with a hello|"
-    r"humid day|ready for the week|"
-    r"i(?:'m| am) (?:bored|new here|out)|"
+    r"start over with a hello|"
+    r"i(?:'m| am) (?:new here|out)|"
     r"nothing special|don't really have a question|do you have a minute|"
     r"not sure how this works|until next time|"
-    r"that(?:'ll| will) be all|saying good night|quick hi|hi anyway|"
-    r"from work|from a walk|heading to bed|year has gone|"
-    r"wanted company|free evening|lunch hour|short break|"
-    r"everyone else is asleep|house is quiet|i should sleep|"
-    r"first coffee|long week|virtual snacks)\b",
+    r"that(?:'ll| will) be all|saying good night|quick hi|hi anyway)\b",
     re.IGNORECASE,
+)
+# Status shares are conversational content, not canned Hello. triggers.
+_STATUS_SHARE = re.compile(
+    r"(?i)\b(?:just finished lunch|got back from a walk|from a walk|"
+    r"the weather is|it(?:'s| is) (?:raining|chilly|sticky)|"
+    r"i(?:'m| am) bored|stuck in a queue|unwinding|done for the day|"
+    r"feeling good|kind of cozy|humid day|first coffee|long week|"
+    r"wanted company|free evening|lunch hour|short break|"
+    r"everyone else is asleep|house is quiet|year has gone|"
+    r"virtual snacks|ready for the week)\b",
 )
 _SHORT_PHATIC = re.compile(
     r"\b(?:appreciate that|all i needed|from me tonight)\b",
@@ -192,6 +197,11 @@ def is_phatic(user_text: str) -> bool:
     if social_act(raw):
         return True
     if _EMPATHY.search(raw) or _ETIQUETTE_ASK.search(raw):
+        return False
+    if _STATUS_SHARE.search(raw) and not re.search(
+        r"(?i)\b(?:hi|hello|hey|hiya|good (?:morning|afternoon|evening)|thanks|thank you|bye)\b",
+        raw,
+    ):
         return False
     if _SOCIAL_ASIDE.search(raw):
         return True
@@ -359,12 +369,10 @@ def _load_skill_for_thinking(user: str, *, skills_enabled: bool, skills_dir):
     """Select one skill after the concept expands. Thinking off never calls this."""
     if not skills_enabled:
         return None
-    from ncm_iwsp_gpt1.skills import select_and_load
-
-    return select_and_load(user, skills_dir, selected_by="thinking")
+    return None  # planner selection pass loads the skill before answering
 
 
-def _attach_skill(turn: ThinkingTurn, skill) -> ThinkingTurn:
+def _attach_skill(turn: ThinkingTurn, skill, *, source: str | None = None) -> ThinkingTurn:
     if skill is None:
         return turn
     turn.skill_name = skill.name
@@ -373,7 +381,43 @@ def _attach_skill(turn: ThinkingTurn, skill) -> ThinkingTurn:
     turn.skill_tool = skill.tool
     turn.skill_truncated = bool(skill.truncated)
     turn.selected_by = skill.selected_by or "thinking"
+    _record_skill_in_stages(turn, skill, source=source)
     return turn
+
+
+def _record_skill_in_stages(turn: ThinkingTurn, skill, *, source: str | None = None) -> None:
+    """Write the skill that was actually loaded into the stage log.
+
+    The structure stage is created before the selection pass, so its skill
+    fields start empty. After a skill is attached, record its name there, or
+    append a skill stage when no structure stage exists. Stage dicts are
+    updated in place so records that share the stage list see the change.
+    When source is provided (e.g. planner_selection_pass), record it on the
+    stage. Do not re-read the skill body or add it to any prompt here.
+    """
+    name = getattr(skill, "name", None)
+    if not name:
+        return
+    stages = getattr(turn, "stages", None)
+    if stages is None:
+        return
+    for stage in stages:
+        if isinstance(stage, dict) and stage.get("stage") == "structure":
+            stage["skill"] = name
+            stage["skill_loaded"] = bool(getattr(skill, "body", ""))
+            stage["skill_selected_by"] = getattr(turn, "selected_by", "") or ""
+            if source:
+                stage["source"] = source
+            return
+    entry = {
+        "stage": "skill",
+        "skill": name,
+        "skill_loaded": bool(getattr(skill, "body", "")),
+        "skill_selected_by": getattr(turn, "selected_by", "") or "",
+    }
+    if source:
+        entry["source"] = source
+    stages.append(entry)
 
 
 def run_thinking_turn(
@@ -474,6 +518,12 @@ def run_thinking_turn(
     )
     if rule["tool_use"] == "none":
         boundary = rule.get("boundary")
+        if boundary == "social_meta" and n02_no_hardcode():
+            boundary = None
+        if boundary in ("diagnosis", "payday", "deposit") and n02_no_hardcode():
+            # Preview no-hardcode: do not substitute a canned diagnosis/caution line;
+            # let the planner generate the reply. Safety medical/finance refusals stay.
+            boundary = None
         if boundary:
             reason = "medical_boundary" if boundary == "diagnosis" else "cautious_wording"
             stages.append(
@@ -586,8 +636,51 @@ def run_thinking_turn(
         turn.visible = None
         turn.delegated_to_planner = True
         turn.evidence_text = outcome.evidence_text
+    else:
+        # P0 web hijack: never finalize an irrelevant / empty tool compose on
+        # howto or study asks. Keep snippets as evidence for the planner.
+        from ncm_iwsp_gpt1.tools.grounding import CONSERVATIVE
+        tool_names = {c.get("name") for c in (turn.calls or [])}
+        webby = bool(tool_names & {"web_search", "fetch_url"})
+        vis = (turn.visible or "").strip()
+        lookup = re.search(
+            r"(?i)\b(?:who is|who was|what is the capital|when did|where is|latest news|current (?:score|price))\b",
+            user or "",
+        )
+        if turn.use_composer and (vis == CONSERVATIVE or (webby and not lookup)):
+            howto = re.search(
+                r"(?i)\b(?:how (?:do|can|should|to)|sensible way|study for|what now|advise|tips?)\b",
+                user or "",
+            )
+            if vis == CONSERVATIVE or howto:
+                turn.use_composer = False
+                turn.visible = None
+                turn.delegated_to_planner = True
+                # Do not feed off-topic web snippets into the planner prompt.
+                if howto and webby:
+                    turn.evidence_text = ""
+                elif outcome.evidence_text and not turn.evidence_text:
+                    turn.evidence_text = outcome.evidence_text
     return _attach_skill(turn, skill)
 
+
+
+def _is_policy_stop(outcome) -> bool:
+    """True when the concept stage stopped on a greeting, refusal, or clarification.
+
+    Those stops are final replies. They must not open the skill catalog.
+    """
+    if getattr(outcome, "refused", False) or getattr(outcome, "clarifying", False):
+        return True
+    for stage in getattr(outcome, "stages", None) or []:
+        if (
+            isinstance(stage, dict)
+            and stage.get("stage") == "concept"
+            and stage.get("decision") == "stop"
+            and stage.get("label") in ("social", "refusal", "clarify")
+        ):
+            return True
+    return False
 
 def attach_thinking_splice(
     session,
@@ -599,6 +692,11 @@ def attach_thinking_splice(
     skills_enabled: bool = False,
     skills_dir=None,
 ):
+    try:
+        from ncm_iwsp_gpt1.search_recovery import set_turn_tools_permitted
+        set_turn_tools_permitted(False)  # thinking preview attaches no --tools
+    except Exception:
+        pass
     """Decode-side hook used only when thinking is enabled.
 
     The frozen generator still runs once, with the session temperature table.
@@ -648,6 +746,8 @@ def attach_thinking_splice(
 
     def hooked(level0, prefix):
         user_text = getattr(session, "pending_user_text", None) or ""
+        # Preview 0.2 must set this before thinking social short-circuit.
+        set_n02_no_hardcode(bool(getattr(session, "allow_finetune_dialogue_preview", False)))
         outcome = run_thinking_turn(
             user_text,
             thinking_enabled=True,
@@ -683,6 +783,39 @@ def attach_thinking_splice(
         }
         decoded = original_decode(level0, prefix)
         seq_len = int(decoded.shape[-1]) if hasattr(decoded, "shape") else len(decoded)
+        # Progressive disclosure: selection pass (catalog) then blocking load, then answer.
+        policy_stop = _is_policy_stop(outcome)
+        if skills_enabled and skills_dir and not outcome.skill_body and not policy_stop:
+            from ncm_iwsp_gpt1.splice_lm import planner_select_and_load
+            skill, sel_meta = planner_select_and_load(
+                user_text,
+                skills_dir,
+                planner=planner,
+                planner_tok=planner_tok,
+                pretok=session.pretok,
+                eos_id=eos_id,
+                exclude_ids=exclude,
+                pad_id=pad_id,
+                selected_by="thinking",
+            )
+            if skill is not None:
+                outcome = _attach_skill(outcome, skill, source="planner_selection_pass")
+                if isinstance(getattr(session, "last_thinking", None), dict):
+                    session.last_thinking["skill"] = outcome.skill_name
+                    session.last_thinking["skill_selected_by"] = outcome.selected_by
+            session.last_skill_selection = sel_meta
+            session.last_skill = {
+                "loaded": bool(getattr(outcome, "skill_body", "")),
+                "name": getattr(outcome, "skill_name", None),
+                "selected_by": getattr(outcome, "selected_by", "") or "",
+                "path": getattr(outcome, "skill_path", "") or "",
+                "truncated": bool(getattr(outcome, "skill_truncated", False)),
+                "body_chars": len(getattr(outcome, "skill_body", "") or ""),
+                "planned_name": sel_meta.get("planned_name"),
+                "saw_catalog": sel_meta.get("saw_catalog"),
+                "raw_replies": sel_meta.get("raw_replies"),
+                "dropped_names": sel_meta.get("dropped_names"),
+            }
         extra = planner_extra_from_turn(outcome)
         planned = plan_post_prefix_tokens(
             prefix,
@@ -722,6 +855,10 @@ def attach_thinking_splice(
         }
         return spliced
 
+    planner._n02_restore_full_user = bool(
+        getattr(session, "allow_finetune_dialogue_preview", False)
+    )
+    set_n02_no_hardcode(bool(planner._n02_restore_full_user))
     session._decode_ids = hooked
     session.reply = reply_with_user
     session.splice_attached = True
@@ -761,11 +898,33 @@ def _policy_turn(user: str, history: str, *, stages, rollups, tool_use) -> Think
         visible = decision["reply"]
         return _stopped(visible, stages, rollups, tool_use, refused=True)
     act = social_act(user)
-    if act:
+    if act and not n02_no_hardcode():
         return _stopped(social_reply(act, user), stages, rollups, tool_use)
-    if is_phatic(user):
+    if is_phatic(user) and not n02_no_hardcode():
         return _stopped(in_character_social(user) or phatic_fallback(user), stages, rollups, tool_use)
+    if n02_no_hardcode() and (act or is_phatic(user)):
+        return ThinkingTurn(
+            thinking=True,
+            thinking_move=_characterize(stages),
+            tool_use=tool_use,
+            stages=list(stages),
+            planner_temperatures=dict(PLANNER_STAGE_TEMPERATURES),
+            rollups=int(rollups),
+            delegated_to_planner=True,
+        )
     if needs_context(user, history) or is_underspecified(user, history_text=history):
+        if n02_no_hardcode():
+            # Preview no-hardcode (F12 / Proposal 9 / Proposal 14): do not stop with a
+            # canned clarifying question; let the planner generate its own reply.
+            return ThinkingTurn(
+                thinking=True,
+                thinking_move=_characterize(stages),
+                tool_use=tool_use,
+                stages=list(stages),
+                planner_temperatures=dict(PLANNER_STAGE_TEMPERATURES),
+                rollups=int(rollups),
+                delegated_to_planner=True,
+            )
         return _stopped(
             scoped_clarifying(user),
             stages,
@@ -785,6 +944,9 @@ def _policy_turn(user: str, history: str, *, stages, rollups, tool_use) -> Think
 
 
 def _stopped(visible, stages, rollups, tool_use, *, refused=False, clarifying=False) -> ThinkingTurn:
+    # Policy stops (clarify / social / refuse) are the final user-visible reply.
+    # use_composer must be True so memory/loop sets composed_body; the P0 tool
+    # guard only skips composer when tools should not finalize the answer.
     return ThinkingTurn(
         visible=visible,
         thinking=True,
@@ -795,6 +957,7 @@ def _stopped(visible, stages, rollups, tool_use, *, refused=False, clarifying=Fa
         rollups=int(rollups),
         refused=refused,
         clarifying=clarifying,
+        use_composer=True,
     )
 
 

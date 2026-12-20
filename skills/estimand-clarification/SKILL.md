@@ -4,12 +4,14 @@ description: "Use when a causal or impact question is still vague about the targ
 triggers:
   - "estimand"
   - "ate att cate late"
+  - "ate, att, cate, and late"
+  - "ate att cate"
   - "target causal quantity"
   - "which treatment contrast"
 ---
 # Estimand clarification
 
-Pin down the target causal quantity before a graph, estimator, or conclusion.
+Pin down the target causal quantity before a graph, estimator, or conclusion. Planning only; do not invent an ATE number before the estimand is clear.
 
 ## When not
 The estimand is already explicit and accepted. A non-causal descriptive question.

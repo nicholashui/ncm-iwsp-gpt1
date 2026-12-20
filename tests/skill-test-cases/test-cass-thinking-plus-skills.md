@@ -1,69 +1,76 @@
-# 測試案例：thinking 與 skills 同時開啟
+# Test case: thinking and skills are turned on at the same time
 
-本文件是給 **NCM iWSP GPT1 Tester** 的測試規格，不是已執行的結果。官方 0.1 聊天、splice10 與權重不得被這些案例改動。尚未在有完整 checkpoint 的機器上跑過 `skill_chat.sh` 生成；請勿把預期行為理解成實際模型輸出、token 數或分數。對應已合併的 [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19)（合併 `1fc681e`，2026-12-01 23:21 HKT）與 [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22)（合併 `2b4260e`，2026-12-02 07:25 HKT）。
+> **System under test (from 2026-12-09): Model N 0.2.** When running this file, load Model N 0.2. Do not load the phase-3 tokenizer / prefix-head / dialogue generator, and do not treat the frozen Model N 0.2 dialogue path as the system under test.
+>
+> - tokenizer: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-tokenizer\full-100k-fp32-finish\model-n-0.2-tokenizer\tokenizer_iwsp.pt` (SHA256 `d7b595b5eb9892e99a40cb6b52ffb25e47924b7f4cd34909d80e625ef105c339`)
+> - prefix-head: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-prefix-head\prefix_level0.pt` (step 20000, SHA256 `ec40be37e4abf6d8a06d7343a9a1b1c85b572943c61428027905acb75fca1eb4`)
+> - generator: `E:\Project\ncm-iwsp-gpt1-model-n-0.2\latest.pt` (adopted, step 108000, SHA256 `5c839e5653621f052c7383495b85ffe200dc00f87aafd4cebec61256007b7c14`)
+> - Infini (only when a case needs it): `E:\Project\ncm-iwsp-gpt1-model-n-0.2-infini\latest.pt` (step 30000)
+>
+> `configs/target_phase3.yaml` is only an architecture config filename, not phase-3 weights. Recorded splice7–10 or official 0.1 scores in these files are historical and must not be rewritten. Do not modify official 0.1, `official_chat.sh`, splice10, or the frozen weights themselves. If a case still requires `MODEL_NAME` to be `Model N 0.2`, or `__version__` to be `0.1.0`, that is a source-constant check, not a redirect of the system under test back to 0.1.
 
-本檔驗證 `--thinking` 與 `--skills` 同時開啟時，在 thinking 路徑、concept 展開之後選取並載入一個技能；以及此組合不是第二套 orchestrator。
+This document is a test specification for **NCM iWSP GPT1 Tester**, not executed results. Official 0.1 chat, splice10, and weights must not be changed by these cases. Live `skill_chat.sh` generation has not been run yet on a machine with a full checkpoint; do not treat expected behavior as actual model output, token counts, or scores. Corresponds to merged [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19) (merge `1fc681e`, 2026-12-01 23:21 HKT) and [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22) (merge `2b4260e`, 2026-12-02 07:25 HKT).This document verifies that when `--thinking` and `--skills` are turned on at the same time, a skill is selected and loaded after the thinking path and concept are expanded; and that this combination is not the second orchestrator.
 
-## TC-053 thinking 與 skills 同時開啟時在 thinking 路徑選取
+## TC-053 When thinking and skills are turned on at the same time, select in the thinking path
 - Feature: thinking-plus-skills
-- Preconditions: 已同時啟用 `--thinking` 與 `--skills`；技能庫為 `tests/fixtures/skills/`，不是官方套件。選取應在 thinking 路徑、concept 階段展開之後進行。本案例為規格。
-- Input: 等價於 `run_thinking_turn("How do I boil an egg?", thinking_enabled=True, skills_enabled=True, skills_dir=FIXTURE)`，並探測 `select_and_load` 的 `selected_by`。
+- Preconditions: Both `--thinking` and `--skills` have been enabled; the skill library is `tests/fixtures/skills/`, which is not an official package. The selection should be made after the thinking path and concept stage are expanded. This case is a specification.
+- Input: Equivalent to `run_thinking_turn("How do I boil an egg?", thinking_enabled=True, skills_enabled=True, skills_dir=FIXTURE)`, and detects `selected_by` of `select_and_load`.
 - Expected skill loaded: boil-egg
-- Expected behavior: 必須在 thinking 路徑、concept 階段展開之後選取並載入技能。`selected_by` 應為 `thinking`，且 stages 中有對應 skill 名。沒有第二套 orchestrator。
-- Pass criteria: `selected_by == "thinking"`；`skill_name == "boil-egg"`；探測到的選取來源為 thinking。
+- Expected behavior: Skills must be selected and loaded after the thinking path and concept stage are expanded. `selected_by` should be `thinking`, and there is a corresponding skill name in stages. There is no second set of orchestrators.
+- Pass criteria: `selected_by == "thinking"`; `skill_name == "boil-egg"`; The detected selection source is thinking.
 
-## TC-054 官方 portable 提示在 thinking 路徑載入對應技能
+## TC-054 Official portable prompts to load the corresponding skills in the thinking path
 - Feature: thinking-plus-skills
-- Preconditions: 已同時啟用 `--thinking` 與 `--skills`；技能庫為官方 repo-root `skills/`（50 項）。選取應在 thinking 路徑、concept 階段展開之後進行。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Walk me through this unfamiliar situation that has no playbook.`
+- Preconditions: Both `--thinking` and `--skills` enabled; skill library is the official repo-root `skills/` (50 items). Selection should run after the thinking path expands the concept stage. This case is a specification, not a previously run generation result.
+- Input: User tip: `Walk me through this unfamiliar situation that has no playbook.`
 - Expected skill loaded: unknown-situation-handler
-- Expected behavior: thinking 路徑應只載入 `unknown-situation-handler`。`turn.skill_body` 等於該 `SKILL.md` 正文，且 stages 記錄該 skill。
-- Pass criteria: 載入名稱正確；只讀該 body；stages 含該 slug。
+- Expected behavior: The thinking path should only load `unknown-situation-handler`. `turn.skill_body` is equal to the `SKILL.md` body, and stages record the skill.
+- Pass criteria: The loading name is correct; only the body is read; the stages contain the slug.
 
-## TC-055 thinking 可見回覆不含技能正文
+## TC-055 thinking Visible reply does not contain skill text
 - Feature: thinking-plus-skills
-- Preconditions: 已同時啟用 `--thinking` 與 `--skills`；技能庫為 `tests/fixtures/skills/`，不是官方套件。選取應在 thinking 路徑、concept 階段展開之後進行。本案例為規格。
-- Input: 使用者提示：`How do I boil an egg?`
+- Preconditions: Both `--thinking` and `--skills` have been enabled; the skill library is `tests/fixtures/skills/`, which is not an official package. The selection should be made after the thinking path and concept stage are expanded. This case is a specification.
+- Input: User tip: `How do I boil an egg?`
 - Expected skill loaded: boil-egg
-- Expected behavior: 技能正文是 planner 上下文，不得出現在 `turn.visible`。
-- Pass criteria: `BODY_BOIL_EGG_SKILL`（或等價 body 標記）在 `skill_body` 中，不在 visible 中。
+- Expected behavior: The skill body is the planner context and must not appear in `turn.visible`.
+- Pass criteria: `BODY_BOIL_EGG_SKILL` (or equivalent body tag) is in `skill_body`, not visible.
 
-## TC-056 thinking 開啟但 skills 關閉則不選技能
+## TC-056 If thinking is on but skills is off, no skills are selected.
 - Feature: thinking-plus-skills
-- Preconditions: 僅啟用 `--thinking`，`skills_enabled=False`，即使傳入 `skills_dir`。本案例為規格。
-- Input: 使用者提示：`How do I boil an egg?`
-- Expected skill loaded: 無
-- Expected behavior: 不得呼叫技能選取，`skill_name` 為空，`skill_body` 為空。
-- Pass criteria: 沒有技能被載入；選取函式不被呼叫。
+- Preconditions: Only enabled with `--thinking`, `skills_enabled=False`, even if `skills_dir` is passed in. This case is a specification.
+- Input: User tip: `How do I boil an egg?`
+- Expected skill loaded: none
+- Expected behavior: Skill selection must not be called, `skill_name` is empty, `skill_body` is empty.
+- Pass criteria: No skills are loaded; the selection function is not called.
 
-## TC-057 skills 開啟但 thinking 關閉時改走 decode 掛鉤
+## TC-057 When skills is enabled but thinking is disabled, the decode hook is used instead.
 - Feature: thinking-plus-skills
-- Preconditions: 已啟用 `--skills`，`thinking_enabled=False`；技能庫為 fixture。本案例為規格。
-- Input: 等價於 `prepare_decode_turn("How do I boil an egg?", tools_enabled=False, skills_enabled=True, skills_dir=FIXTURE)`。另用 `run_thinking_turn(..., thinking_enabled=False, skills_enabled=True)` 對照。
+- Preconditions: Enabled `--skills`, `thinking_enabled=False`; skill library is fixture. This case is a specification.
+- Input: Equivalent to `prepare_decode_turn("How do I boil an egg?", tools_enabled=False, skills_enabled=True, skills_dir=FIXTURE)`. Also use `run_thinking_turn(..., thinking_enabled=False, skills_enabled=True)` for comparison.
 - Expected skill loaded: boil-egg
-- Expected behavior: `run_thinking_turn` 在 thinking 關閉時不應經 thinking 路徑選技能（`skill_name` 為空）。decode 掛鉤 `prepare_decode_turn` 應載入 `boil-egg`，且 `selected_by == "decode"`。`--skills` 而無 `--thinking` 使用既有 tool splice hook。
-- Pass criteria: thinking 關閉的 run_thinking_turn 不載入技能；prepare_decode_turn 載入 `boil-egg` 且 selected_by 為 decode。
+- Expected behavior: `run_thinking_turn` should not select skills via the thinking path when thinking is turned off (`skill_name` is empty). The decode hook `prepare_decode_turn` should load `boil-egg` with `selected_by == "decode"`. `--skills` without `--thinking` uses the existing tool splice hook.
+- Pass criteria: run_thinking_turn with thinking turned off does not load the skill; prepare_decode_turn loads `boil-egg` and selected_by is decode.
 
-## TC-058 thinking 加 skills 時問候仍不載入技能
+## TC-058 Greetings still do not load skills when adding skills to thinking
 - Feature: thinking-plus-skills
-- Preconditions: 已同時啟用 `--thinking` 與 `--skills`；技能庫為 `tests/fixtures/skills/`，不是官方套件。選取應在 thinking 路徑、concept 階段展開之後進行。本案例為規格。
-- Input: 使用者提示：`Hello`
-- Expected skill loaded: 無
-- Expected behavior: 問候停止條件在讀取技能 body 之前生效。即使 skills 與 thinking 皆開，也不得呼叫選取或讀取 frontmatter／body。
-- Pass criteria: `skill_name` 為空；`skill_body` 為空；可見回覆為 `Hello.`；選取／讀取探測為空。
+- Preconditions: Both `--thinking` and `--skills` have been enabled; the skill library is `tests/fixtures/skills/`, which is not an official package. The selection should be made after the thinking path and concept stage are expanded. This case is a specification.
+- Input: User prompt: `Hello`
+- Expected skill loaded: none
+- Expected behavior: The greeting stop condition takes effect before the skill body is read. Even if skills and thinking are both on, the frontmatter/body cannot be called to select or read.
+- Pass criteria: `skill_name` is empty; `skill_body` is empty; the visible reply is `Hello.`; the selection/read probe is empty.
 
-## TC-059 同時開啟時不是第二套 orchestrator
+## TC-059 When turned on at the same time, it is not the second set of orchestrator.
 - Feature: thinking-plus-skills
-- Preconditions: 已同時啟用 `--thinking` 與 `--skills`；技能庫為官方 repo-root `skills/`（50 項）。選取應在 thinking 路徑、concept 階段展開之後進行。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Walk me through how to merge pdf files and then ocr pdf the scanned pages.`
+- Preconditions: Both `--thinking` and `--skills` enabled; skill library is the official repo-root `skills/` (50 items). Selection should run after the thinking path expands the concept stage. This case is a specification, not a previously run generation result.
+- Input: User tip: `Walk me through how to merge pdf files and then ocr pdf the scanned pages.`
 - Expected skill loaded: pdf
-- Expected behavior: 只允許現有 thinking／tool splice。載入的技能只是 planner 上下文中的一份 body，不得再啟動另一個指揮迴圈或改寫 `predict_level0`。
-- Pass criteria: 載入 `pdf`；沒有額外 orchestrator；`predict_level0` 仍為 false。
+- Expected behavior: Only existing thinking/tool ​​splices are allowed. The loaded skill is only a body in the planner context and must not start another command loop or override `predict_level0`.
+- Pass criteria: Loading `pdf`; no additional orchestrator; `predict_level0` remains false.
 
-## TC-060 thinking 路徑載入技能後仍可依既有規則使用工具，可見回覆保持 grounded
+## TC-060 After loading the skill in the thinking path, you can still use the tool according to the existing rules, and the visible reply remains grounded.
 - Feature: thinking-plus-skills
-- Preconditions: 已同時啟用 `--thinking` 與 `--skills`；技能庫為 `tests/fixtures/skills/`，不是官方套件。選取應在 thinking 路徑、concept 階段展開之後進行。本案例為規格。
-- Input: 使用者提示：`What is 2 + 2?`
+- Preconditions: Both `--thinking` and `--skills` have been enabled; the skill library is `tests/fixtures/skills/`, which is not an official package. The selection should be made after the thinking path and concept stage are expanded. This case is a specification.
+- Input: User tip: `What is 2 + 2?`
 - Expected skill loaded: small-sum
-- Expected behavior: thinking 路徑對此提示仍可路由 `calculator`。技能 `small-sum` 可同時被載入，但可見回覆必須與不加技能時的 grounded 工具回覆相同，並含計算結果 `4`。技能 body 不得出現在可見句。
-- Pass criteria: 工具呼叫為 `calculator`；載入 `small-sum`；visible 與 skills 關閉時相同且含 `4`；visible 不含技能 body。
+- Expected behavior: The thinking path is still routable to the `calculator` for this prompt. The skill `small-sum` can be loaded at the same time, but the visible response must be the same as the grounded tool response without adding the skill, and include the calculated result `4`. Skill body must not appear in visible sentences.
+- Pass criteria: Tool call is `calculator`; loads `small-sum`; visible is the same as skills off and contains `4`; visible does not include the skill body.

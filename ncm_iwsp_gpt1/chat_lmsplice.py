@@ -116,6 +116,7 @@ def attach_decode_splice(session, planner, planner_tok):
     )
 
     original_decode = session._decode_ids
+    planner._n02_restore_full_user = bool(getattr(session, "allow_finetune_dialogue_preview", False))
     original_reply = session.reply
     pad_id = int(session.pretok.pad_token_id)
     eos_id = int(session.pretok.eos_token_id)
@@ -149,6 +150,7 @@ def attach_decode_splice(session, planner, planner_tok):
             user_text=getattr(session, "pending_user_text", None),
             seq_len=seq_len,
             history_text=_history_text(session),
+            history_turns=list(getattr(session, "history", None) or []),
         )
         spliced = splice_decoded_ids(
             decoded,
@@ -268,14 +270,22 @@ def add_parser_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--infini-segment-len",
         type=int,
-        default=2048,
-        help="Model N 0.2 local segment length. Used only with --infini-attention.",
+        default=None,
+        help=(
+            "Model N 0.2 local segment length. Used only with --infini-attention. "
+            "Default 2048 when unset and the checkpoint does not supply one; "
+            "an explicit value overrides the checkpoint."
+        ),
     )
     parser.add_argument(
         "--infini-update",
         choices=("linear", "linear+delta"),
-        default="linear",
-        help="Model N 0.2 compressive-memory update. Used only with --infini-attention.",
+        default=None,
+        help=(
+            "Model N 0.2 compressive-memory update. Used only with --infini-attention. "
+            "Default linear when unset and the checkpoint does not supply one; "
+            "an explicit value overrides the checkpoint."
+        ),
     )
     parser.add_argument(
         "--infini-checkpoint",
@@ -400,7 +410,7 @@ def execute(args) -> int:
     skills_dir = None
     if skills_enabled:
         from ncm_iwsp_gpt1.config import load_config as _load_config
-        from ncm_iwsp_gpt1.skills import SkillError, active_skills_directory, index_skills
+        from ncm_iwsp_gpt1.skills import SkillError, active_skills_directory, validate_skill_library
 
         try:
             skills_dir = active_skills_directory(
@@ -408,7 +418,7 @@ def execute(args) -> int:
                 getattr(args, "skills_dir", None),
                 _load_config(args.config),
             )
-            index_skills(skills_dir)
+            validate_skill_library(skills_dir)
         except (SkillError, ValueError, OSError) as exc:
             print("FAIL %s" % exc, file=sys.stderr, flush=True)
             return 2
@@ -441,18 +451,24 @@ def execute(args) -> int:
     from ncm_iwsp_gpt1.config import load_config
 
     planner, planner_tok = load_planner(planner_dir, device=str(args.planner_device))
+    selection_planner = planner
     if bool(getattr(args, "infini_attention", False)):
         from ncm_iwsp_gpt1.infini_llama import attach_infini_planner
 
+        # Pristine TinyLlama for catalog skill selection; Infini overwrites base weights.
+        selection_planner, _selection_tok = load_planner(planner_dir, device=str(args.planner_device))
         planner = attach_infini_planner(
             planner,
-            segment_len=int(getattr(args, "infini_segment_len", 2048)),
-            update_rule=str(getattr(args, "infini_update", "linear")),
+            segment_len=getattr(args, "infini_segment_len", None),
+            update_rule=getattr(args, "infini_update", None),
             checkpoint=getattr(args, "infini_checkpoint", None),
         )
         print(
             "INFINI_ATTENTION=on segment_len=%s update=%s"
-            % (getattr(args, "infini_segment_len", 2048), getattr(args, "infini_update", "linear")),
+            % (
+                getattr(planner, "infini_segment_len", None),
+                getattr(planner, "infini_update_rule", None),
+            ),
             file=sys.stderr,
             flush=True,
         )
@@ -515,6 +531,10 @@ def execute(args) -> int:
     if mode == "memory":
         from ncm_iwsp_gpt1.memory.loop import attach_memory_splice
 
+        session.memory_skills_enabled = skills_enabled
+        session.memory_skills_dir = skills_dir
+        session.memory_rsi_enabled = bool(getattr(args, "rsi", False))
+        session.memory_rsi_harness_path = getattr(args, "rsi_harness", None)
         attach_memory_splice(
             session,
             planner,
@@ -524,10 +544,7 @@ def execute(args) -> int:
             reader_backend=str(getattr(args, "memory_reader", "planner") or "planner"),
             thinking=bool(getattr(args, "thinking", False)),
             tools=bool(getattr(args, "tools", False)),
-            skills=skills_enabled,
-            skills_dir=skills_dir,
-            rsi=bool(getattr(args, "rsi", False)),
-            rsi_harness_path=getattr(args, "rsi_harness", None),
+            selection_planner=selection_planner,
         )
     elif mode == "thinking":
         from ncm_iwsp_gpt1.thinking_loop import attach_thinking_splice
@@ -586,6 +603,11 @@ def execute(args) -> int:
         file=sys.stderr,
         flush=True,
     )
+    if bool(getattr(args, "allow_finetune_dialogue_preview", False)):
+        # infini-003: the Model N 0.2 preview states its display name on every run,
+        # whether or not --infini-attention is on. The shared MODEL_NAME constant
+        # (official Model N 0.1 release label) is not read or changed here.
+        print("DISPLAY_NAME=Model N 0.2", file=sys.stderr, flush=True)
     if args.prompt is not None:
         return run_prompt(session, args.prompt)
     return run_interactive(session)

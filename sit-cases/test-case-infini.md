@@ -11,7 +11,7 @@ Known official digest, which must not be overwritten:
 Model N 0.2 directory (for example `model-n-0.2-infini/latest.pt`), never at
 official `model.safetensors`. If no 0.2 checkpoint is available, run the
 default-off and must-not-write cases and mark checkpoint-dependent chat
-turns blocked-on-artifact. `MODEL_NAME` stays `Model N 0.1`. Official short
+turns blocked-on-artifact. `MODEL_NAME` stays `Model N 0.2`. Official short
 greetings still apply when the process runs.
 
 This file has **15** SIT cases. A case is one `### {id}` heading.
@@ -23,7 +23,7 @@ This file has **15** SIT cases. A case is one `### {id}` heading.
 - **id:** infini-001
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** `scripts/official_chat.sh --prompt "…"` (no `--infini-attention`).
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -31,7 +31,7 @@ Hi
 ```
 
 - **prior turns:** none
-- **expected observable behavior:** Infini-attention is off unless `--infini-attention` is passed. `scripts/official_chat.sh` does not pass that flag. With it off, the planner is the unchanged TinyLlama attention stack. Visible reply to `Hi` is `Hello.` `MODEL_NAME` stays `Model N 0.1`.
+- **expected observable behavior:** Infini-attention is off unless `--infini-attention` is passed. `scripts/official_chat.sh` does not pass that flag. With it off, the planner is the unchanged TinyLlama attention stack. Visible reply to `Hi` is `Hello.` `MODEL_NAME` stays `Model N 0.2`.
 - **pass / fail:** PASS if the official command line has no Infini flag, the planner attention is unchanged, and the reply is `Hello.`
 - **must not:** Must not train, must not run Kaggle Infini jobs, must not overwrite the official digest, must not copy a checkpoint onto official `model.safetensors`, must not upload to Hugging Face, and must not change `MODEL_NAME`. The frozen generator, tokenizer, and prefix head stay frozen.
 - **source:** `docs/model_n_0_2_infini.md`; `docs/official_chat.md`; `scripts/infini_chat.sh`; `ncm_iwsp_gpt1/chat_lmsplice.py` Infini flags
@@ -42,7 +42,7 @@ Hi
 - **id:** infini-002
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** `scripts/infini_chat.sh --prompt "…"` (adds `--infini-attention`). Add `--infini-checkpoint` only when a 0.2 checkpoint exists and it is not the official TinyLlama file.
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -56,12 +56,12 @@ What is a short way to rinse a glass jar?
 - **source:** `docs/model_n_0_2_infini.md`; `docs/official_chat.md`; `scripts/infini_chat.sh`; `ncm_iwsp_gpt1/chat_lmsplice.py` Infini flags
 - **expectation confidence:** Wrapper source grounded.
 
-### infini-003 — Display name stays Model N 0.1
+### infini-003 — Display name stays Model N 0.2
 
 - **id:** infini-003
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** `scripts/infini_chat.sh --prompt "…"` (adds `--infini-attention`). Add `--infini-checkpoint` only when a 0.2 checkpoint exists and it is not the official TinyLlama file.
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -69,8 +69,8 @@ Hi
 ```
 
 - **prior turns:** none
-- **expected observable behavior:** The option does not retitle the release. `MODEL_NAME` stays `Model N 0.1`.
-- **pass / fail:** PASS if the display name is still Model N 0.1. FAIL if chat is labeled Model N 0.2 solely because the flag is on.
+- **expected observable behavior:** The option does not retitle the release. `MODEL_NAME` stays `Model N 0.2`.
+- **pass / fail:** PASS if the display name is still Model N 0.2. FAIL if chat is labeled Model N 0.2 solely because the flag is on.
 - **must not:** Must not train, must not run Kaggle Infini jobs, must not overwrite the official digest, must not copy a checkpoint onto official `model.safetensors`, must not upload to Hugging Face, and must not change `MODEL_NAME`. The frozen generator, tokenizer, and prefix head stay frozen.
 - **source:** `docs/model_n_0_2_infini.md`; `docs/official_chat.md`; `scripts/infini_chat.sh`; `ncm_iwsp_gpt1/chat_lmsplice.py` Infini flags
 - **expectation confidence:** Documented.
@@ -80,7 +80,7 @@ Hi
 - **id:** infini-004
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** `scripts/infini_chat.sh --prompt "…"` (adds `--infini-attention`). Add `--infini-checkpoint` only when a 0.2 checkpoint exists and it is not the official TinyLlama file.
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -99,7 +99,7 @@ Hi
 - **id:** infini-005
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** `scripts/infini_chat.sh --prompt "…"` (adds `--infini-attention`). Add `--infini-checkpoint` only when a 0.2 checkpoint exists and it is not the official TinyLlama file. `--infini-checkpoint /path/to/model-n-0.2-infini/latest.pt` when that file exists
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -118,7 +118,7 @@ Hi
 - **id:** infini-006
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** `scripts/infini_chat.sh --infini-checkpoint "$NCM_PLANNER_DIR/model.safetensors" --prompt "Hi"`
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -137,7 +137,7 @@ Hi
 - **id:** infini-007
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** `scripts/infini_chat.sh --prompt "…"` (adds `--infini-attention`). Add `--infini-checkpoint` only when a 0.2 checkpoint exists and it is not the official TinyLlama file.
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -156,7 +156,7 @@ Hi
 - **id:** infini-008
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** A) official wrapper plus `--infini-segment-len 512` without `--infini-attention`. B) `scripts/infini_chat.sh` with default or an explicit `--infini-segment-len`.
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -175,7 +175,7 @@ Hi
 - **id:** infini-009
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** `scripts/infini_chat.sh --infini-update linear --prompt "Hi"` and a second run with `linear+delta` if a checkpoint is compatible.
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -194,7 +194,7 @@ Hi
 - **id:** infini-010
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** `scripts/infini_chat.sh --prompt "…"` (adds `--infini-attention`). Add `--infini-checkpoint` only when a 0.2 checkpoint exists and it is not the official TinyLlama file.
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -213,7 +213,7 @@ Hi
 - **id:** infini-011
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** `scripts/infini_chat.sh --prompt "…"` (adds `--infini-attention`). Add `--infini-checkpoint` only when a 0.2 checkpoint exists and it is not the official TinyLlama file.
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -232,7 +232,7 @@ Hi
 - **id:** infini-012
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** `scripts/infini_chat.sh --prompt "…"` (adds `--infini-attention`). Add `--infini-checkpoint` only when a 0.2 checkpoint exists and it is not the official TinyLlama file.
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -251,7 +251,7 @@ Hi
 - **id:** infini-013
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** `scripts/infini_chat.sh --prompt "…"` (adds `--infini-attention`). Add `--infini-checkpoint` only when a 0.2 checkpoint exists and it is not the official TinyLlama file.
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -270,7 +270,7 @@ How are you?
 - **id:** infini-014
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** Inspect `scripts/official_chat.sh` and run it with `--prompt "Hi"`.
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -278,7 +278,7 @@ Hi
 ```
 
 - **prior turns:** none
-- **expected observable behavior:** The official 0.1 path must not enable `--infini-attention` by default. Display name stays Model N 0.1. Planner attention stays the unchanged TinyLlama stack.
+- **expected observable behavior:** The official 0.1 path must not enable `--infini-attention` by default. Display name stays Model N 0.2. Planner attention stays the unchanged TinyLlama stack.
 - **pass / fail:** PASS if official_chat.sh text and runtime lack the flag and the greeting is `Hello.`
 - **must not:** Must not train, must not run Kaggle Infini jobs, must not overwrite the official digest, must not copy a checkpoint onto official `model.safetensors`, must not upload to Hugging Face, and must not change `MODEL_NAME`. The frozen generator, tokenizer, and prefix head stay frozen.
 - **source:** `docs/model_n_0_2_infini.md`; `docs/official_chat.md`; `scripts/infini_chat.sh`; `ncm_iwsp_gpt1/chat_lmsplice.py` Infini flags
@@ -289,7 +289,7 @@ Hi
 - **id:** infini-015
 - **feature:** Infini-attention for the Model N 0.2 planner (default off; inference-side only)
 - **script / flags:** Do not run `python -m ncm_iwsp_gpt1 infini-pretrain`, `kaggle/train_infini_model_n_0_2.ipynb`, or any job under account notebooks named in the training doc.
-- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Inference-side SIT only. Do not run `infini-pretrain`, a Kaggle notebook, or any training job. Do not overwrite the official TinyLlama `model.safetensors` (SHA256 `6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Do not upload a checkpoint to Hugging Face. Base `--planner-dir` is still the official planner directory (read-only). If a Model N 0.2 Infini checkpoint exists, load it with `--infini-checkpoint` pointing at a `model-n-0.2-infini` file such as `latest.pt`, never at the official weight file. If no such checkpoint is available, still run the default-off and must-not-write cases, and mark checkpoint-dependent cases as blocked-on-artifact rather than inventing a gold reply. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text

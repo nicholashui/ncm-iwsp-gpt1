@@ -6,8 +6,8 @@ Cases in this file: **10**
 SKILL.md bodies are planner-prompt context for one turn. They are not written into VQ codes or official 0.1 chat.
 
 These cases review **Model N 0.2 preview paths** on NCM-iWSP-GPT1.
-Official readable chat remains **Model N 0.1**. `MODEL_NAME` in
-`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.1"` and `__version__` is
+Official readable chat remains **Model N 0.2**. `MODEL_NAME` in
+`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.2"` and `__version__` is
 `"0.1.0"`. `scripts/official_chat.sh` stays temperature 0, `--dialogue`,
 `--top-k 0`, `--top-p 1`, `--seed 0`, and does not enable thinking,
 tools, skills, memory, RSI, or Infini-attention.
@@ -154,7 +154,7 @@ skills.md intro: not written into residual VQ codes, frozen weights, or a 512-to
 Review implementation comments and tests.
 
 - **Expected result:**
-No training, no VQ write, no official 0.1 retitle (`MODEL_NAME` stays Model N 0.1).
+No training, no VQ write, no official 0.1 retitle (`MODEL_NAME` stays Model N 0.2).
 
 - **Pass / fail criterion:**
 Fail if a skills test starts LoRA or packs a skill into codebook entries.

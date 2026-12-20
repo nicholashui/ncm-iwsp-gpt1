@@ -1,4 +1,4 @@
-# Official Model N 0.1 path vs N 0.2 previews
+# Official Model N 0.2 path vs N 0.2 previews
 
 File: `test-case-official-vs-preview-paths.md`  
 Cases in this file: **12**
@@ -6,8 +6,8 @@ Cases in this file: **12**
 scripts/official_chat.sh versus the one-flag preview helpers, naming constants, and Infini/OpenWebText exclusions.
 
 These cases review **Model N 0.2 preview paths** on NCM-iWSP-GPT1.
-Official readable chat remains **Model N 0.1**. `MODEL_NAME` in
-`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.1"` and `__version__` is
+Official readable chat remains **Model N 0.2**. `MODEL_NAME` in
+`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.2"` and `__version__` is
 `"0.1.0"`. `scripts/official_chat.sh` stays temperature 0, `--dialogue`,
 `--top-k 0`, `--top-p 1`, `--seed 0`, and does not enable thinking,
 tools, skills, memory, RSI, or Infini-attention.
@@ -83,7 +83,7 @@ Fail if any preview flag was baked into official_chat.sh.
 
 ---
 
-## TC-OFFICIAL-004 — MODEL_NAME is Model N 0.1 and __version__ is 0.1.0
+## TC-OFFICIAL-004 — MODEL_NAME is Model N 0.2 and __version__ is 0.1.0
 
 - **ID:** `TC-OFFICIAL-004`
 - **Feature / level:** Official vs preview / naming constants
@@ -94,7 +94,7 @@ Read `ncm_iwsp_gpt1/__init__.py` and `tests/test_version.py` if present.
 Import or read the constants.
 
 - **Expected result:**
-`MODEL_NAME == "Model N 0.1"`, `__version__ == "0.1.0"`. Preview flags must not retitle this.
+`MODEL_NAME == "Model N 0.2"`, `__version__ == "0.1.0"`. Preview flags must not retitle this.
 
 - **Pass / fail criterion:**
 Fail if a preview merge changed the public name to Model N 0.2.
@@ -134,7 +134,7 @@ Read `thinking_chat.sh`, `tool_chat.sh`, `skill_chat.sh`, `memory_chat.sh`, `rsi
 Compare structure: `here=...; exec "$here/official_chat.sh" --<flag> "$@"`.
 
 - **Expected result:**
-All six follow that pattern. Infini uses `--infini-attention` and comments that official_chat.sh stays the Model N 0.1 path.
+All six follow that pattern. Infini uses `--infini-attention` and comments that official_chat.sh stays the Model N 0.2 path.
 
 - **Pass / fail criterion:**
 Fail if a helper copies weights, starts training, or bypasses official_chat.sh without a documented reason.
@@ -208,7 +208,7 @@ Fail if interp_smoke or official_chat.sh enable Infini, or if remaining OpenWebT
 - **ID:** `TC-OFFICIAL-010`
 - **Feature / level:** Official vs preview / no implicit train
 - **Preconditions:**
-NCM iWSP GPT1 transcript (2026-12-01): GRPO is a separate `planner-grpo` command, not a chat switch; a 'full open' options set does not start training or load LoRA; official_chat.sh, Model N 0.1, Hugging Face, and official deploy do not change because of preview flags.
+NCM iWSP GPT1 transcript (2026-12-01): GRPO is a separate `planner-grpo` command, not a chat switch; a 'full open' options set does not start training or load LoRA; official_chat.sh, Model N 0.2, Hugging Face, and official deploy do not change because of preview flags.
 
 - **Steps / input:**
 Review chat flags vs `test_model_n_0_2_planner_grpo.py` (separate path).
@@ -228,7 +228,7 @@ Fail if `--thinking --tools --skills --memory --rsi` is treated as a train job.
 - **ID:** `TC-OFFICIAL-011`
 - **Feature / level:** Official vs preview / model identity
 - **Preconditions:**
-Interp doc and founding transcripts: NCM-GPT1 is the gradient BookCorpus Next-Concept Model in `nicholashui/ncm-gpt1`. NCM-iWSP-GPT1 is this repo. Official readable chat froze as Model N 0.1 on 2026-11-29. Neither is a 2018 OpenAI GPT-1 weight port.
+Interp doc and founding transcripts: NCM-GPT1 is the gradient BookCorpus Next-Concept Model in `nicholashui/ncm-gpt1`. NCM-iWSP-GPT1 is this repo. Official readable chat froze as Model N 0.2 on 2026-11-29. Neither is a 2018 OpenAI GPT-1 weight port.
 
 - **Steps / input:**
 Confirm README/docs language and that this SIT pack does not instruct testers to load ncm-gpt1 weights as the default interp target.

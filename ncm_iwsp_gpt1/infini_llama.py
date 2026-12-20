@@ -8,6 +8,7 @@ weight, and it is not written back to the source checkpoint.
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import torch
@@ -252,41 +253,107 @@ def infini_parameter_names(model) -> list[str]:
     return [name for name, _ in model.named_parameters() if name.endswith("infini_beta")]
 
 
-def load_infini_weights(model, checkpoint, strict: bool = True):
-    """Load a Model N 0.2 state dict. Does not write the source file."""
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _apply_infini_runtime(model, segment_len=None, update_rule=None):
+    """Set per-layer and model-level Infini runtime knobs when provided."""
+    if segment_len is not None:
+        seg = int(segment_len)
+        for module in model.modules():
+            if getattr(module, "infini_installed", False):
+                module.infini_segment_len = seg
+        model.infini_segment_len = seg
+    if update_rule is not None:
+        rule = normalize_update_rule(update_rule)
+        for module in model.modules():
+            if getattr(module, "infini_installed", False):
+                module.infini_update_rule = rule
+        model.infini_update_rule = rule
+
+
+def load_infini_weights(
+    model,
+    checkpoint,
+    strict: bool = True,
+    override_segment_len=None,
+    override_update_rule=None,
+):
+    """Load a Model N 0.2 Infini state dict. Does not write the source file.
+
+    Explicit override_segment_len / override_update_rule win over values stored
+    in the checkpoint. Checkpoint metadata fills only knobs the caller left unset.
+    """
     path = Path(checkpoint)
+    if not path.is_file():
+        raise InfiniLlamaError("Infini checkpoint not found: %s" % path)
+    digest = _sha256_file(path)
+    if digest == OFFICIAL_TINYLLAMA_SHA256:
+        raise InfiniLlamaError(
+            "refusing official TinyLlama weights as Infini checkpoint: %s" % path
+        )
     try:
-        payload = torch.load(path, map_location="cpu", weights_only=False)
-    except TypeError:
-        payload = torch.load(path, map_location="cpu")
-    if isinstance(payload, dict) and "state_dict" in payload:
-        if payload.get("format") not in (None, FORMAT_NAME):
-            raise InfiniLlamaError("not a Model N 0.2 Infini checkpoint: %s" % path)
-        state = payload["state_dict"]
-        if "segment_len" in payload:
-            for module in model.modules():
-                if getattr(module, "infini_installed", False):
-                    module.infini_segment_len = int(payload["segment_len"])
-        if payload.get("update_rule"):
-            rule = normalize_update_rule(payload["update_rule"])
-            for module in model.modules():
-                if getattr(module, "infini_installed", False):
-                    module.infini_update_rule = rule
-    elif isinstance(payload, dict):
-        state = payload
-    else:
-        raise InfiniLlamaError("unreadable Infini checkpoint: %s" % path)
+        try:
+            payload = torch.load(path, map_location="cpu", weights_only=False)
+        except TypeError:
+            payload = torch.load(path, map_location="cpu")
+    except Exception as exc:
+        raise InfiniLlamaError("unreadable Infini checkpoint: %s (%s)" % (path, exc)) from exc
+    if not isinstance(payload, dict) or "state_dict" not in payload:
+        raise InfiniLlamaError("not a Model N 0.2 Infini checkpoint: %s" % path)
+    if payload.get("format") != FORMAT_NAME:
+        raise InfiniLlamaError("not a Model N 0.2 Infini checkpoint: %s" % path)
+    state = payload["state_dict"]
+    if override_segment_len is None and "segment_len" in payload:
+        _apply_infini_runtime(model, segment_len=int(payload["segment_len"]))
+    if override_update_rule is None and payload.get("update_rule"):
+        _apply_infini_runtime(model, update_rule=payload["update_rule"])
     missing, unexpected = model.load_state_dict(state, strict=strict)
     if strict and (missing or unexpected):
         raise InfiniLlamaError("checkpoint mismatch missing=%s unexpected=%s" % (missing, unexpected))
+    # Explicit CLI / caller overrides win over checkpoint metadata.
+    _apply_infini_runtime(
+        model,
+        segment_len=override_segment_len,
+        update_rule=override_update_rule,
+    )
     return model
 
 
-def attach_infini_planner(model, segment_len: int = DEFAULT_SEGMENT_LEN, update_rule: str = UPDATE_LINEAR, checkpoint=None, gate_init: float = DEFAULT_GATE_INIT):
-    """Enable Infini-attention on an already loaded planner. Optional weight load is read-only."""
-    install_infini_attention(model, segment_len=segment_len, update_rule=update_rule, gate_init=gate_init, checkpoint_segments=False)
+def attach_infini_planner(
+    model,
+    segment_len: int | None = None,
+    update_rule: str | None = None,
+    checkpoint=None,
+    gate_init: float = DEFAULT_GATE_INIT,
+):
+    """Enable Infini-attention on an already loaded planner. Optional weight load is read-only.
+
+    When segment_len / update_rule are None, the checkpoint (if any) supplies them;
+    otherwise the explicit caller values win over checkpoint metadata.
+    """
+    install_segment = DEFAULT_SEGMENT_LEN if segment_len is None else int(segment_len)
+    install_rule = UPDATE_LINEAR if update_rule is None else str(update_rule)
+    install_infini_attention(
+        model,
+        segment_len=install_segment,
+        update_rule=install_rule,
+        gate_init=gate_init,
+        checkpoint_segments=False,
+    )
     if checkpoint:
-        load_infini_weights(model, checkpoint, strict=True)
+        load_infini_weights(
+            model,
+            checkpoint,
+            strict=True,
+            override_segment_len=segment_len,
+            override_update_rule=update_rule,
+        )
     # load_infini_weights maps the file through CPU; move gates back onto the planner.
     try:
         model_device = next(model.parameters()).device

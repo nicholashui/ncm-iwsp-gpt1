@@ -264,4 +264,4 @@ def test_official_path_is_unchanged_when_thinking_and_tools_are_off(monkeypatch)
 
     import ncm_iwsp_gpt1
 
-    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.1"
+    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.2"

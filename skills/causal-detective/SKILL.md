@@ -20,5 +20,9 @@ There is not yet a claim or estimand (start with estimand-clarification or causa
 3. What would we see if the claim were false (placebo outcome, pre-trend, negative control, failed instrument)?
 4. What evidence is actually present for those tests?
 
+## Apply now
+Act on the current Task; do not reprint this document.
+- If a tool or diagnosis already failed: admit the failure, do not invent a final number or posterior, and state the next debug or stop rule.
+
 ## Output
 The claim, open threats, checks that were or should be run, and whether the claim survives, weakens, or falls.

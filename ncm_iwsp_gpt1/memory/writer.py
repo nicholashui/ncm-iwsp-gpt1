@@ -9,9 +9,17 @@ from ncm_iwsp_gpt1.memory.chunker import chunk_document
 
 _REMEMBER = re.compile(r"\b(?:please\s+)?remember\b|\bplease\s+store\b|\bdon'?t forget\b", re.IGNORECASE)
 _FORGET = re.compile(r"\b(?:please\s+)?forget\b|\b(?:erase|delete)\s+(?:that|this|my)\b", re.IGNORECASE)
+_DONT_FORGET = re.compile(r"\b(?:do\s+not|don'?t)\s+forget\b", re.IGNORECASE)
 _CORRECT = re.compile(r"\b(?:correct(?:ion)?|actually|update|change)\b", re.IGNORECASE)
 _PREFER = re.compile(
     r"\b(?:i prefer|my preference is|i(?:'d| would) rather)\s+(.+)",
+    re.IGNORECASE,
+)
+# A question with an inverted subject asks about a preference; it does not state one.
+# "What do I prefer to drink?" contains the words "I prefer", but the auxiliary
+# (do / did / would ...) in front of the subject makes it a read, not a write.
+_PREFER_QUESTION = re.compile(
+    r"\b(?:do|does|did|would|could|should|can|will)\s+(?:i|we)\s+(?:prefer|rather)\b",
     re.IGNORECASE,
 )
 _PREFERRED_NAME = re.compile(r"\bmy preferred name is\s+([A-Za-z][\w'-]*)", re.IGNORECASE)
@@ -44,15 +52,25 @@ def _clean_value(value: str) -> str:
     return " ".join((value or "").replace("?", " ").replace("!", " ").split()).strip(" .")
 
 
+def _inverted_prefer(raw: str, match) -> bool:
+    """True when this preference occurrence sits inside an inverted question such as 'do I prefer'."""
+    return any(m.start() <= match.start() < m.end() for m in _PREFER_QUESTION.finditer(raw))
+
+
 def extract_fact(text: str) -> dict | None:
     """Return a fact spec, or None when the turn is not an explicit fact write."""
     raw = " ".join((text or "").split()).strip()
-    if not raw or _FORGET.search(raw) or _INGEST.search(text or ""):
+    if not raw or _INGEST.search(text or ""):
+        return None
+    if _FORGET.search(raw) and _DONT_FORGET.search(raw) is None:
         return None
     remember = _REMEMBER.search(raw) is not None
     correct = _CORRECT.search(raw) is not None
     name = _PREFERRED_NAME.search(raw) or _NAME.search(raw)
     prefer = _PREFER.search(raw)
+    while prefer and not remember and not correct and _inverted_prefer(raw, prefer):
+        # Skip an inverted question occurrence and look for a later stated preference.
+        prefer = _PREFER.search(raw, prefer.start() + 1)
     health = _HEALTH.search(raw)
     finance = _FINANCE.search(raw)
     sensitive = is_sensitive(raw)
@@ -113,16 +131,32 @@ def forget_key(text: str) -> str | None:
     raw = " ".join((text or "").split()).strip()
     if not raw or _FORGET.search(raw) is None:
         return None
+    if _DONT_FORGET.search(raw) is not None:
+        return None
     if _IDENTITY.search(raw) or re.search(r"\bpreferred name\b|\bmy name\b", raw, re.IGNORECASE):
         return "preferred_name"
     health = _HEALTH.search(raw)
     if health:
         return "health:%s" % health.group(1).lower()
+    finance = _FINANCE.search(raw)
+    if finance:
+        return "finance:%s" % _slug(finance.group(1).lower())
+    # Broad finance cues when the typed forget omits the exact finance token
+    # captured by _FINANCE (e.g. "forget my credit card" / "forget my bank").
+    if re.search(r"\b(?:credit(?:\s+card)?|bank(?:ing)?|salary|account|routing|balance)\b", raw, re.IGNORECASE):
+        if re.search(r"\bcredit\b", raw, re.IGNORECASE):
+            return "finance:%s" % _slug("credit card")
+        if re.search(r"\bbank\b", raw, re.IGNORECASE):
+            return "finance:%s" % _slug("bank")
+        if re.search(r"\bsalary\b", raw, re.IGNORECASE):
+            return "finance:%s" % _slug("salary")
+        if re.search(r"\brouting\b", raw, re.IGNORECASE):
+            return "finance:%s" % _slug("routing number")
+        return "finance:%s" % _slug("account number")
     prefer = _PREFER.search(raw)
     if prefer:
         return "preference:%s" % _slug(_clean_value(prefer.group(1)))
     return None
-
 
 def parse_ingest(text: str) -> tuple[str, str] | None:
     match = _INGEST.search(text or "")

@@ -22,7 +22,7 @@ mechanism.
   `prefix_len: 1`, GPT-2 BPE padded to vocab 50304, pad id from
   `pretok.pad_token_id` (50257).
 - Init: seeded random (`seed=0`), no checkpoint. Device: `cpu`.
-- Do **not** load official Model N 0.1, splice7/8/9/10, frozen
+- Do **not** load official Model N 0.2, splice7/8/9/10, frozen
   `tokenizer.pt`, `packed_windows`, Infini-attention, remaining
   OpenWebText experiment weights, or `ncm-gpt1` as the default interp
   target. Do not modify `scripts/official_chat.sh`.

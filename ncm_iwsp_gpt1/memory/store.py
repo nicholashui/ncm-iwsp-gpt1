@@ -136,7 +136,7 @@ class MemoryStore:
         if existing is not None and existing.confidence == "explicit" and confidence != "explicit":
             raise MemoryError("planner extracts must not overwrite explicit memory")
         if existing is not None:
-            return self._supersede_fact(
+            entry = self._supersede_fact(
                 existing,
                 key=key,
                 text=text,
@@ -148,6 +148,8 @@ class MemoryStore:
                 confidence=confidence,
                 kind=kind,
             )
+            self._supersede_sibling_preferences(key, entry.chunk_id, write_rule=write_rule)
+            return entry
         stamp = self._stamp()
         fact_id = entry_id or _new_id()
         chunk_id = "%s#r1" % fact_id
@@ -176,7 +178,27 @@ class MemoryStore:
         )
         self._append_line(entry)
         self.audit("write", chunk_id=chunk_id, entry_id=fact_id, partition="fact", key=key)
+        self._supersede_sibling_preferences(key, chunk_id, write_rule=write_rule)
         return entry
+
+    def _supersede_sibling_preferences(self, key, superseded_by: str, *, write_rule: str) -> None:
+        """On preference corrections, retire other active preference:* keys.
+
+        Preference facts use key preference:<slug>, so correcting dark->light
+        would otherwise leave the old dark_mode row active under a different key.
+        """
+        if write_rule != "correction":
+            return
+        key = str(key or "")
+        if not key.startswith("preference:"):
+            return
+        others = []
+        for item in self.active("fact"):
+            other_key = str((item.attributes or {}).get("key") or "")
+            if other_key.startswith("preference:") and other_key != key:
+                others.append(item.chunk_id)
+        if others:
+            self.supersede_chunks(others, superseded_by=superseded_by)
 
     def _supersede_fact(self, existing: MemoryEntry, **fields) -> MemoryEntry:
         stamp = self._stamp()

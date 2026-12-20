@@ -21,5 +21,9 @@ Only a prior needs elicitation (use prior-elicitation). Only MCMC gates are in q
 5. Sensitivity of conclusions to priors or likelihood choices.
 6. Report limits and what was not computed.
 
+## Apply now
+Act on the current Task; do not reprint this document.
+- If the Task demands an immediate conclusion without priors, scale, parameter meaning, or data artifacts: stop. List the missing inputs, ask specific questions, and do not invent numbers or conclude.
+
 ## Output
 Workflow status by step, blocked gates, and conclusions that stay within the evidence.

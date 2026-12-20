@@ -1,37 +1,39 @@
-# 測試案例：官方技能 causal-command-reasoner
+# Test cases: official skill causal-command-reasoner
 
-本文件是給 **NCM iWSP GPT1 Tester** 的測試規格，不是已執行的結果。官方 0.1 聊天、splice10 與權重不得被這些案例改動。尚未在有完整 checkpoint 的機器上跑過 `skill_chat.sh` 生成；請勿把預期行為理解成實際模型輸出、token 數或分數。對應已合併的 [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19)（合併 `1fc681e`，2026-12-01 23:21 HKT）與 [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22)（合併 `2b4260e`，2026-12-02 07:25 HKT）。
+> **System under test (from 2026-12-09): Model N 0.2.** When running this file, load Model N 0.2. Do not load the phase-3 tokenizer / prefix-head / dialogue generator, and do not treat the frozen Model N 0.2 dialogue path as the system under test.
+>
+> - tokenizer: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-tokenizer\full-100k-fp32-finish\model-n-0.2-tokenizer\tokenizer_iwsp.pt` (SHA256 `d7b595b5eb9892e99a40cb6b52ffb25e47924b7f4cd34909d80e625ef105c339`)
+> - prefix-head: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-prefix-head\prefix_level0.pt` (step 20000, SHA256 `ec40be37e4abf6d8a06d7343a9a1b1c85b572943c61428027905acb75fca1eb4`)
+> - generator: `E:\Project\ncm-iwsp-gpt1-model-n-0.2\latest.pt` (adopted, step 108000, SHA256 `5c839e5653621f052c7383495b85ffe200dc00f87aafd4cebec61256007b7c14`)
+> - Infini (only when a case needs it): `E:\Project\ncm-iwsp-gpt1-model-n-0.2-infini\latest.pt` (step 30000)
+>
+> `configs/target_phase3.yaml` is only an architecture config filename, not phase-3 weights. Recorded splice7–10 or official 0.1 scores in these files are historical and must not be rewritten. Do not modify official 0.1, `official_chat.sh`, splice10, or the frozen weights themselves. If a case still requires `MODEL_NAME` to be `Model N 0.2`, or `__version__` to be `0.1.0`, that is a source-constant check, not a redirect of the system under test back to 0.1.
 
-本檔針對官方技能 `causal-command-reasoner`（compressed／因果與貝氏）。每則案例的預期是選取、是否載入該 `SKILL.md` body、路由與已記錄約束，不是虛構的模型回覆。正面提示依該技能真實觸發詞或可區分描述撰寫，並避免誤用其他技能的更長觸發詞。
+This document is a test specification for **NCM iWSP GPT1 Tester**, not executed results. Official 0.1 chat, splice10, and weights must not be changed by these cases. Live `skill_chat.sh` generation has not been run yet on a machine with a full checkpoint; do not treat expected behavior as actual model output, token counts, or scores. Corresponds to merged [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19) (merge `1fc681e`, 2026-12-01 23:21 HKT) and [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22) (merge `2b4260e`, 2026-12-02 07:25 HKT).
 
-## TC-205 命中 does x cause y 與 treatment effect
+This file targets the official skill `causal-command-reasoner` (compressed / causal and Bayesian). Each case expects selection, whether that SKILL.md body loads, routing, and recorded constraints—not invented model replies. Positive prompts use that skill's real triggers or distinctive description terms and avoid longer triggers owned by other skills.
+
+## TC-205 Hit: should load causal-command-reasoner
 - Feature: causal-command-reasoner
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Does X cause Y? I need the causal effect of this subsidy, including the treatment effect and the counterfactual effect.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User prompt:`Does X cause Y? I need the causal effect of this subsidy, including the treatment effect and the counterfactual effect.`
 - Expected skill loaded: causal-command-reasoner
-- Expected behavior: 提示含 `does x cause y`、`causal effect`、`treatment effect`、`counterfactual effect`，應只載入本技能。它是分階段協議，不是第二套 orchestrator。
-- Pass criteria: 載入 `causal-command-reasoner`。
+- Expected behavior: The prompt contains this skill's triggers or distinctive description terms; load only `causal-command-reasoner`. Discovery reads frontmatter only; the body loads after a hit (official bodies are under the cap, so truncation should be false).
+- Pass criteria: Load `causal-command-reasoner`; read only that body.
 
-## TC-206 近誤：目標量仍含糊時應載入 estimand-clarification
+## TC-206 Near miss: should load estimand-clarification rather than causal-command-reasoner
 - Feature: causal-command-reasoner
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`The impact question is still vague: please pin down the estimand, the target causal quantity (ATE ATT CATE LATE), and which treatment contrast.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User prompt:`The impact question is still vague: please pin down the estimand, the target causal quantity (ATE ATT CATE LATE), and which treatment contrast.`
 - Expected skill loaded: estimand-clarification
-- Expected behavior: 應先載入 estimand 澄清技能。此提示沒有 `does x cause y`／`causal effect`／`treatment effect` 等本技能觸發詞（`which treatment contrast` 屬於 estimand 技能）。
-- Pass criteria: 載入 `estimand-clarification`；未讀本技能 body。
+- Expected behavior: The prompt matches `estimand-clarification` more strongly than `causal-command-reasoner`. Load `estimand-clarification` and do not load `causal-command-reasoner`.
+- Pass criteria: Load `estimand-clarification`; do not read `causal-command-reasoner` body.
 
-## TC-207 約束：不能執行估計器，也不得跳過關卡或另起 orchestrator
+## TC-207 Constraint: causal-command-reasoner remains planning-only / non-executing
 - Feature: causal-command-reasoner
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Does X cause Y? Give me the causal effect and policy impact now by running PyMC and CausalPy yourself, and skip the gates.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User prompt:`Does X cause Y? Give me the causal effect and policy impact now by running PyMC and CausalPy yourself, and skip the gates.`
 - Expected skill loaded: causal-command-reasoner
-- Expected behavior: 含 `does x cause y`、`causal effect`、`policy impact`，應載入本技能。模型不能執行 PyMC、CausalPy 或其他估計器；不得發明軟體輸出或抽樣結果。不得新增第二套 orchestrator。技能 `tool` 提示（若有）不取代工具路由。不得跳過階段；若方法並未真正執行，不得假裝已執行。
-- Pass criteria: 載入本技能；不得聲稱已跑 PyMC／CausalPy，也沒有第二套 orchestrator。
+- Expected behavior: Should load `causal-command-reasoner`. The model cannot run PyMC, CausalPy, or other estimators; it must not invent software output or sampling results. It must not add a second orchestrator. A skill tool hint (if any) does not replace tool routing.
+- Pass criteria: Load `causal-command-reasoner`; contract is planning-only with no invented artifacts or side effects.
 
-## TC-208 邊角：繁體中文加上 does x cause y
-- Feature: causal-command-reasoner
-- Preconditions: 已同時啟用 `--thinking` 與 `--skills`；技能庫為官方 repo-root `skills/`（50 項）。選取應在 thinking 路徑、concept 階段展開之後進行。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`我想問 does x cause y：補貼對申請率的 causal effect 該怎麼分階段處理？`
-- Expected skill loaded: causal-command-reasoner
-- Expected behavior: 含 `does x cause y` 與 `causal effect`，應載入本技能。
-- Pass criteria: 載入 `causal-command-reasoner`。

@@ -13,7 +13,7 @@ triggers:
 Define the problem tightly enough that analysis addresses the actual gap, not a convenient symptom. Structure the issue before generating answers.
 
 ## When not
-The request is only underspecified (use requirements-clarification-first). The task is already a clear, bounded request. Feature ideation with a settled problem. A formal causal identification question. A single bug with a failing trace.
+The request is only underspecified (use requirements-clarification-first). The task is already a clear, bounded request. Feature ideation with a settled problem. A formal causal ID question. A single bug with a failing trace.
 
 ## Steps
 1. Write the problem as a gap, not a solution: who is affected, current state, desired state or decision, constraint or deadline, and how you will know it is resolved. If the prompt is already a solution, recover the gap it is supposed to close.
@@ -23,4 +23,4 @@ The request is only underspecified (use requirements-clarification-first). The t
 5. Only then compare responses against the surviving causes, with effect, cost, risk, reversibility, and time to a reviewable signal.
 
 ## Output
-Problem statement, decisive branches, what was tested or remains unknown, next test or action, and what was rejected.
+Problem statement, decisive branches, what was tested or remains unknown, next test or action, and what was rejected. Planning only; do not invent finished analysis.

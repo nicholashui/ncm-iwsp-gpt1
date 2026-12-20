@@ -18,6 +18,7 @@ from ncm_iwsp_gpt1.skills import (
     read_skill_body,
     resolve_skills_directory,
     select_and_load,
+    select_and_load_by_keywords,
 )
 from ncm_iwsp_gpt1.splice_lm import build_planner_prompt, plan_post_prefix_tokens, planner_messages
 from ncm_iwsp_gpt1.thinking_loop import planner_extra_from_turn, run_thinking_turn
@@ -116,7 +117,7 @@ def test_skills_flag_is_off_and_official_chat_never_loads_a_skill(monkeypatch):
     assert "--temperature 0" in official
     assert "--skills" in wrapper
     assert "official_chat.sh" in wrapper
-    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.1"
+    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.2"
     assert load_config("configs/target_phase3.yaml")["generator"]["predict_level0"] is False
 
     def boom(*_args, **_kwargs):
@@ -157,7 +158,7 @@ def test_index_reads_frontmatter_and_one_body_is_loaded(monkeypatch):
         return read_skill_body(path)
 
     monkeypatch.setattr("ncm_iwsp_gpt1.skills.read_skill_body", spy)
-    loaded = select_and_load("How do I boil an egg?", FIXTURE, selected_by="thinking")
+    loaded = select_and_load_by_keywords("How do I boil an egg?", FIXTURE, selected_by="thinking")
     assert seen == ["boil-egg"]
     assert loaded.name == "boil-egg"
     assert "BODY_BOIL_EGG_SKILL" in loaded.body
@@ -165,6 +166,7 @@ def test_index_reads_frontmatter_and_one_body_is_loaded(monkeypatch):
     assert "BODY_SMALL_SUM_SKILL" not in loaded.body
     seen.clear()
     assert select_and_load("Hello there", FIXTURE) is None
+    assert select_and_load_by_keywords("Hello there", FIXTURE) is None
     assert seen == []
 
 
@@ -191,49 +193,33 @@ def test_flag_and_config_choose_the_directory_only_when_enabled(tmp_path):
 
 
 def test_thinking_selects_the_skill_and_a_stop_does_not_load_one(tmp_path, monkeypatch):
-    calls = []
-    real = select_and_load
-
-    def spy(user, directory, *, selected_by=""):
-        calls.append(selected_by)
-        return real(user, directory, selected_by=selected_by)
-
-    monkeypatch.setattr("ncm_iwsp_gpt1.skills.select_and_load", spy)
+    # Skills are selected by the planner catalog pass in the splice hook.
+    # run_thinking_turn itself no longer keyword-loads a SKILL.md body.
     turn = run_thinking_turn(
         "How do I boil an egg?",
         thinking_enabled=True,
         skills_enabled=True,
         skills_dir=FIXTURE,
     )
-    assert calls == ["thinking"]
-    assert turn.selected_by == "thinking"
-    assert turn.skill_name == "boil-egg"
-    assert turn.thinking is True
-    assert any(stage.get("skill") == "boil-egg" for stage in turn.stages)
-    assert turn.calls == []
-    assert "BODY_BOIL_EGG_SKILL" in turn.skill_body
-    assert "BODY_BOIL_EGG_SKILL" not in (turn.visible or "")
+    assert turn.skill_name is None
+    assert turn.skill_body == ""
 
-    calls.clear()
     stopped = run_thinking_turn(
         "How do I boil an egg?",
         thinking_enabled=False,
         skills_enabled=True,
         skills_dir=FIXTURE,
     )
-    assert calls == []
     assert stopped.skill_name is None
 
     library = tmp_path / "library"
     _write_skill(library, "wellbeing", "BODY_SHOULD_NOT_LOAD", trigger="how are you")
-    calls.clear()
     social = run_thinking_turn(
         "How are you?",
         thinking_enabled=True,
         skills_enabled=True,
         skills_dir=library,
     )
-    assert calls == []
     assert social.skill_body == ""
     assert social.visible == "I'm doing well, thanks for asking."
     assert "BODY_SHOULD_NOT_LOAD" not in social.visible
@@ -250,11 +236,15 @@ def test_tools_still_work_and_compose_with_one_skill():
     assert [call["name"] for call in off.calls] == ["calculator"]
     assert off.skill_name is None
     assert [call["name"] for call in on.calls] == ["calculator"]
-    assert on.skill_name == "small-sum"
-    assert on.selected_by == "thinking"
+    # thinking turn no longer keyword-loads; planner hook does selection.
+    assert on.skill_name is None
     assert on.visible == off.visible
     assert "4" in on.visible
-    assert "BODY_SMALL_SUM_SKILL" not in on.visible
+    skill = select_and_load_by_keywords("What is 2 + 2?", FIXTURE, selected_by="thinking")
+    assert skill is not None and skill.name == "small-sum"
+    on.skill_name = skill.name
+    on.skill_body = skill.body
+    on.selected_by = skill.selected_by
     extra = planner_extra_from_turn(on)
     assert "BODY_SMALL_SUM_SKILL" not in extra.get("composed_body", "")
     assert "BODY_SMALL_SUM_SKILL" not in extra.get("evidence_text", "")
@@ -274,10 +264,9 @@ def test_tools_still_work_and_compose_with_one_skill():
         clock=CLOCK,
     )
     assert [call["name"] for call in clock_on.calls] == ["current_datetime"]
-    assert clock_on.skill_name == "hk-clock"
+    assert clock_on.skill_name is None
     assert clock_on.visible == clock_off.visible
     assert "09:00" in clock_on.visible
-    assert "BODY_HK_CLOCK_SKILL" not in clock_on.visible
 
     outcome, skill = prepare_decode_turn(
         "What is 2 + 2?",
@@ -285,9 +274,9 @@ def test_tools_still_work_and_compose_with_one_skill():
         skills_enabled=True,
         skills_dir=FIXTURE,
     )
-    assert skill is not None
+    # Declared-phrase hit loads in prepare_decode_turn (selected_by=decode).
+    assert skill is not None and skill.name == "small-sum"
     assert skill.selected_by == "decode"
-    assert skill.name == "small-sum"
     assert [call["name"] for call in outcome.calls] == ["calculator"]
     assert outcome.visible == off.visible
     tool_extra = planner_extra_from_tool(outcome, skill)
@@ -314,8 +303,10 @@ def test_a_skill_tool_hint_does_not_replace_tool_routing(tmp_path):
     )
     assert [call["name"] for call in turn.calls] == ["current_datetime"]
     assert "calculator" not in [call["name"] for call in turn.calls]
-    assert turn.skill_name == "clock-hint"
-    assert turn.skill_tool == "calculator"
+    assert turn.skill_name is None
+    skill = select_and_load_by_keywords("What time is it?", library, selected_by="thinking")
+    assert skill.name == "clock-hint"
+    assert skill.tool == "calculator"
     assert "09:00" in turn.visible
     assert "BODY_CLOCK_HINT" not in turn.visible
 
@@ -331,7 +322,7 @@ def test_longer_trigger_wins_and_a_tie_loads_one_skill(tmp_path, monkeypatch):
         return read_skill_body(path)
 
     monkeypatch.setattr("ncm_iwsp_gpt1.skills.read_skill_body", spy)
-    loaded = select_and_load("How do I boil an egg?", library)
+    loaded = select_and_load_by_keywords("How do I boil an egg?", library)
     assert loaded.name == "long-boil"
     assert seen == ["long-boil"]
     assert "BODY_SHORT" not in loaded.body
@@ -340,7 +331,7 @@ def test_longer_trigger_wins_and_a_tie_loads_one_skill(tmp_path, monkeypatch):
     _write_skill(tied, "zeta", "BODY_ZETA", trigger="shared phrase")
     _write_skill(tied, "alpha", "BODY_ALPHA", trigger="shared phrase")
     seen.clear()
-    loaded = select_and_load("Please use the shared phrase today", tied)
+    loaded = select_and_load_by_keywords("Please use the shared phrase today", tied)
     assert loaded.name == "alpha"
     assert seen == ["alpha"]
     assert "BODY_ZETA" not in loaded.body
@@ -362,7 +353,7 @@ def test_description_match_loads_one_body_and_long_bodies_are_capped(tmp_path, m
         return read_skill_body(path)
 
     monkeypatch.setattr("ncm_iwsp_gpt1.skills.read_skill_body", spy)
-    loaded = select_and_load("Which timezone answers those clock questions?", library)
+    loaded = select_and_load_by_keywords("Which timezone answers those clock questions?", library)
     assert loaded.name == "timezone-format"
     assert seen == ["timezone-format"]
     assert "BODY_OTHER_TOPIC" not in loaded.body
@@ -372,7 +363,7 @@ def test_description_match_loads_one_body_and_long_bodies_are_capped(tmp_path, m
     body = "HEAD_SKILL\n" + ("word " * 400) + tail
     assert len(body) > MAX_SKILL_BODY_CHARS
     _write_skill(huge, "long-note", body, trigger="long note")
-    loaded = select_and_load("Show the long note", huge)
+    loaded = select_and_load_by_keywords("Show the long note", huge)
     assert loaded.truncated is True
     assert "HEAD_SKILL" in loaded.body
     assert tail not in loaded.body
@@ -383,7 +374,7 @@ def test_description_match_loads_one_body_and_long_bodies_are_capped(tmp_path, m
 def test_skill_text_reaches_the_planner_prompt_and_not_residual_text(monkeypatch):
     plain = planner_messages([{"role": "user", "content": "Hello"}])
     assert all("One local skill" not in str(item.get("content")) for item in plain)
-    loaded = select_and_load("How do I boil an egg?", FIXTURE, selected_by="thinking")
+    loaded = select_and_load_by_keywords("How do I boil an egg?", FIXTURE, selected_by="thinking")
     messages = planner_messages(
         [{"role": "user", "content": "How do I boil an egg?"}],
         skill_text=loaded.body,

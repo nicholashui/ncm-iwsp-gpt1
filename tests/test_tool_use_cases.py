@@ -89,7 +89,7 @@ def _check_files(case: dict) -> None:
         assert args.temperature == 0.0
         assert "packed" not in parser.format_help().lower()
         return
-    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.1"
+    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.2"
     assert ncm_iwsp_gpt1.__version__ == "0.1.0"
     splice = Path("ncm_iwsp_gpt1/splice_lm.py").read_text(encoding="utf-8")
     assert "urllib" not in splice

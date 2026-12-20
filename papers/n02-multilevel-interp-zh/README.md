@@ -5,4 +5,4 @@
 作者：Nicholas Hui。2026年12月。
 
 本目錄為 Phase 1 多層概念可解釋性專文。
-請勿覆寫 Model N 0.1 論文目錄（`ncm-iwsp-gpt1-paper`、`ncm-iwsp-gpt1-paper-zh`）或 Model N 0.2 總論目錄（`ncm-iwsp-gpt1-paper-n02`、`ncm-iwsp-gpt1-paper-n02-zh`）。
+請勿覆寫 Model N 0.2 論文目錄（`ncm-iwsp-gpt1-paper`、`ncm-iwsp-gpt1-paper-zh`）或 Model N 0.2 總論目錄（`ncm-iwsp-gpt1-paper-n02`、`ncm-iwsp-gpt1-paper-n02-zh`）。

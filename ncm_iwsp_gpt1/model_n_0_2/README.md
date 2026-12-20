@@ -1,6 +1,6 @@
 # Model N 0.2 planner-LoRA GRPO
 
-This directory is the Model N 0.2 reinforcement-learning line for **NCM-iWSP-GPT1**. It is not NCM-GPT1. It does not change Model N 0.1.
+This directory is the Model N 0.2 reinforcement-learning line for **NCM-iWSP-GPT1**. It is not NCM-GPT1. It does not change Model N 0.2.
 
 Official chat is not a causal next-token language model. One turn is:
 
@@ -93,8 +93,8 @@ python -m ncm_iwsp_gpt1 planner-grpo \
 
 ## What must never be touched
 
-- `MODEL_NAME` stays `Model N 0.1`. Do not retitle the release.
-- `scripts/official_chat.sh` stays the Model N 0.1 chat path. It must not pass a GRPO flag or turn RL on.
+- `MODEL_NAME` stays `Model N 0.2`. Do not retitle the release.
+- `scripts/official_chat.sh` stays the Model N 0.2 chat path. It must not pass a GRPO flag or turn RL on.
 - `ncm_iwsp_gpt1/splice_lm.py`, the reply policy, the tokenizer, archived packed windows, and the prefix-head artifact stay as they are.
 - Do not train the frozen generator. Earlier generator-side REINFORCE did not make `generate` readable.
 - Do not overwrite official TinyLlama `model.safetensors` (`6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933`). Write a new `model-n-0.2-planner-grpo` directory.

@@ -6,8 +6,8 @@ Cases in this file: **8**
 Offline propose/select over a frozen harness JSON. Inference does not train or start a new round.
 
 These cases review **Model N 0.2 preview paths** on NCM-iWSP-GPT1.
-Official readable chat remains **Model N 0.1**. `MODEL_NAME` in
-`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.1"` and `__version__` is
+Official readable chat remains **Model N 0.2**. `MODEL_NAME` in
+`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.2"` and `__version__` is
 `"0.1.0"`. `scripts/official_chat.sh` stays temperature 0, `--dialogue`,
 `--top-k 0`, `--top-p 1`, `--seed 0`, and does not enable thinking,
 tools, skills, memory, RSI, or Infini-attention.
@@ -168,7 +168,7 @@ Fail if a rejected round still overwrites `--out`.
 - **ID:** `TC-RSI-008`
 - **Feature / level:** RSI preview / frozen weights
 - **Preconditions:**
-rsi.md intro. `MODEL_NAME` stays Model N 0.1.
+rsi.md intro. `MODEL_NAME` stays Model N 0.2.
 
 - **Steps / input:**
 Search the rsi path for checkpoint writes to those artifacts.

@@ -6,8 +6,8 @@ Cases in this file: **8**
 No backprop on the writer path; no default official N 0.1/splice10; no edits to frozen artifacts; Infini and leftover OpenWebText weights stay out.
 
 These cases review **Model N 0.2 preview paths** on NCM-iWSP-GPT1.
-Official readable chat remains **Model N 0.1**. `MODEL_NAME` in
-`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.1"` and `__version__` is
+Official readable chat remains **Model N 0.2**. `MODEL_NAME` in
+`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.2"` and `__version__` is
 `"0.1.0"`. `scripts/official_chat.sh` stays temperature 0, `--dialogue`,
 `--top-k 0`, `--top-p 1`, `--seed 0`, and does not enable thinking,
 tools, skills, memory, RSI, or Infini-attention.
@@ -43,7 +43,7 @@ Fail if a 'writer' helper fine-tunes by gradient to 'explain' a concept.
 
 ---
 
-## TC-CONSTR-002 — Official Model N 0.1 / splice10 is not the default interp target
+## TC-CONSTR-002 — Official Model N 0.2 / splice10 is not the default interp target
 
 - **ID:** `TC-CONSTR-002`
 - **Feature / level:** Constraints / no default official weights
@@ -168,7 +168,7 @@ Fail if the pytest module now requires `configs/target.yaml` instantiate or a GP
 - **ID:** `TC-CONSTR-008`
 - **Feature / level:** Constraints / later real-weight slice
 - **Preconditions:**
-Docs: copy smoke YAML, set `model_config: configs/target.yaml`, `checkpoint: /path/to/converted_iwsp.pt` (or split chat.py paths), optionally `device: cuda`. Recommended next phase: ssunroll2-class weights in a new directory, still without touching Model N 0.1.
+Docs: copy smoke YAML, set `model_config: configs/target.yaml`, `checkpoint: /path/to/converted_iwsp.pt` (or split chat.py paths), optionally `device: cuda`. Recommended next phase: ssunroll2-class weights in a new directory, still without touching Model N 0.2.
 
 - **Steps / input:**
 This case is a checklist for when such a file exists. Until then, mark dependent quality cases (listed in INDEX) as blocked, not as failed plumbing.

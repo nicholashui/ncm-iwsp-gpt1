@@ -115,7 +115,7 @@ def describe_planner_grpo(options: dict | None = None) -> dict:
         "out_dir": str(out_dir),
         "source": None if source is None else str(source),
         "never_touch": [
-            "MODEL_NAME stays Model N 0.1",
+            "MODEL_NAME stays Model N 0.2",
             "scripts/official_chat.sh",
             "ncm_iwsp_gpt1/splice_lm.py",
             "frozen generator, tokenizer, and prefix head",

@@ -6,8 +6,8 @@ Cases in this file: **14**
 Four read-only tools, fixture backends, and official-path isolation. Complements the existing 100 offline cases.
 
 These cases review **Model N 0.2 preview paths** on NCM-iWSP-GPT1.
-Official readable chat remains **Model N 0.1**. `MODEL_NAME` in
-`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.1"` and `__version__` is
+Official readable chat remains **Model N 0.2**. `MODEL_NAME` in
+`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.2"` and `__version__` is
 `"0.1.0"`. `scripts/official_chat.sh` stays temperature 0, `--dialogue`,
 `--top-k 0`, `--top-p 1`, `--seed 0`, and does not enable thinking,
 tools, skills, memory, RSI, or Infini-attention.
@@ -34,7 +34,7 @@ Read `scripts/official_chat.sh` and `docs/tool_use.md`.
 Search for `--tools` in the official script.
 
 - **Expected result:**
-Absent. Official remains temperature 0 with tools off. `MODEL_NAME` stays Model N 0.1.
+Absent. Official remains temperature 0 with tools off. `MODEL_NAME` stays Model N 0.2.
 
 - **Pass / fail criterion:**
 Fail if official_chat.sh gains `--tools`.

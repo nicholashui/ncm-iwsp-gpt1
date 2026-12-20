@@ -188,9 +188,28 @@ def needs_calculator(user_text: str) -> bool:
     """
     if safety_decision(user_text) is not None or social_act(user_text):
         return False
-    if not is_request(user_text):
+    if not is_request(user_text) and not _bare_arithmetic(user_text):
         return False
     return _CALC.search(user_text or "") is not None
+
+
+def _bare_arithmetic(user_text: str) -> bool:
+    """A message that is only an arithmetic expression is itself the request.
+
+    "2 + 2" carries no question word, but the whole message is the expression,
+    so it routes to the calculator. Text around the expression still needs a
+    request form, and the expression must evaluate.
+    """
+    raw = " ".join((user_text or "").strip().split())
+    raw = re.sub(r"[=?!.\s]+$", "", raw).strip()
+    if not raw or _CALC.search(raw) is None:
+        return False
+    expression = extract_expression(raw)
+    if " ".join(expression.split()) != raw:
+        return False
+    from ncm_iwsp_gpt1.tools.calculator import evaluate_expression
+
+    return evaluate_expression(expression).get("status") == "ok"
 
 
 def looks_like_inability_reply(text: str) -> bool:

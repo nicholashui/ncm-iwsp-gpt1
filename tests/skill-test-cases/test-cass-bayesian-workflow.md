@@ -1,37 +1,39 @@
-# 測試案例：官方技能 bayesian-workflow
+# Test cases: official skill bayesian-workflow
 
-本文件是給 **NCM iWSP GPT1 Tester** 的測試規格，不是已執行的結果。官方 0.1 聊天、splice10 與權重不得被這些案例改動。尚未在有完整 checkpoint 的機器上跑過 `skill_chat.sh` 生成；請勿把預期行為理解成實際模型輸出、token 數或分數。對應已合併的 [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19)（合併 `1fc681e`，2026-12-01 23:21 HKT）與 [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22)（合併 `2b4260e`，2026-12-02 07:25 HKT）。
+> **System under test (from 2026-12-09): Model N 0.2.** When running this file, load Model N 0.2. Do not load the phase-3 tokenizer / prefix-head / dialogue generator, and do not treat the frozen Model N 0.2 dialogue path as the system under test.
+>
+> - tokenizer: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-tokenizer\full-100k-fp32-finish\model-n-0.2-tokenizer\tokenizer_iwsp.pt` (SHA256 `d7b595b5eb9892e99a40cb6b52ffb25e47924b7f4cd34909d80e625ef105c339`)
+> - prefix-head: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-prefix-head\prefix_level0.pt` (step 20000, SHA256 `ec40be37e4abf6d8a06d7343a9a1b1c85b572943c61428027905acb75fca1eb4`)
+> - generator: `E:\Project\ncm-iwsp-gpt1-model-n-0.2\latest.pt` (adopted, step 108000, SHA256 `5c839e5653621f052c7383495b85ffe200dc00f87aafd4cebec61256007b7c14`)
+> - Infini (only when a case needs it): `E:\Project\ncm-iwsp-gpt1-model-n-0.2-infini\latest.pt` (step 30000)
+>
+> `configs/target_phase3.yaml` is only an architecture config filename, not phase-3 weights. Recorded splice7–10 or official 0.1 scores in these files are historical and must not be rewritten. Do not modify official 0.1, `official_chat.sh`, splice10, or the frozen weights themselves. If a case still requires `MODEL_NAME` to be `Model N 0.2`, or `__version__` to be `0.1.0`, that is a source-constant check, not a redirect of the system under test back to 0.1.
 
-本檔針對官方技能 `bayesian-workflow`（compressed／因果與貝氏）。每則案例的預期是選取、是否載入該 `SKILL.md` body、路由與已記錄約束，不是虛構的模型回覆。正面提示依該技能真實觸發詞或可區分描述撰寫，並避免誤用其他技能的更長觸發詞。
+This document is a test specification for **NCM iWSP GPT1 Tester**, not executed results. Official 0.1 chat, splice10, and weights must not be changed by these cases. Live `skill_chat.sh` generation has not been run yet on a machine with a full checkpoint; do not treat expected behavior as actual model output, token counts, or scores. Corresponds to merged [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19) (merge `1fc681e`, 2026-12-01 23:21 HKT) and [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22) (merge `2b4260e`, 2026-12-02 07:25 HKT).
 
-## TC-233 命中 bayesian workflow 與 from priors to posterior report
+This file targets the official skill `bayesian-workflow` (compressed / causal and Bayesian). Each case expects selection, whether that SKILL.md body loads, routing, and recorded constraints—not invented model replies. Positive prompts use that skill's real triggers or distinctive description terms and avoid longer triggers owned by other skills.
+
+## TC-233 Hit: should load bayesian-workflow
 - Feature: bayesian-workflow
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Walk me through a bayesian workflow from priors to posterior report, the full bayesian model process.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User prompt:`Walk me through a bayesian workflow from priors to posterior report, the full bayesian model process.`
 - Expected skill loaded: bayesian-workflow
-- Expected behavior: 提示含 `bayesian workflow`、`from priors to posterior report`、`bayesian model process`，應只載入本技能。
-- Pass criteria: 載入 `bayesian-workflow`。
+- Expected behavior: The prompt contains this skill's triggers or distinctive description terms; load only `bayesian-workflow`. Discovery reads frontmatter only; the body loads after a hit (official bodies are under the cap, so truncation should be false).
+- Pass criteria: Load `bayesian-workflow`; read only that body.
 
-## TC-234 近誤：單一擬合的診斷應載入 bayesian-estimation-gates
+## TC-234 Near miss: should load bayesian-estimation-gates rather than bayesian-workflow
 - Feature: bayesian-workflow
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Please look only at r-hat and the mcmc diagnostics for this already-fitted model.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User prompt:`Please look only at r-hat and the mcmc diagnostics for this already-fitted model.`
 - Expected skill loaded: bayesian-estimation-gates
-- Expected behavior: 此提示是孤立診斷，應載入關卡技能，不是完整 workflow 技能。
-- Pass criteria: 載入 `bayesian-estimation-gates`；未讀本技能 body。
+- Expected behavior: The prompt matches `bayesian-estimation-gates` more strongly than `bayesian-workflow`. Load `bayesian-estimation-gates` and do not load `bayesian-workflow`.
+- Pass criteria: Load `bayesian-estimation-gates`; do not read `bayesian-workflow` body.
 
-## TC-235 約束：不能跑 PyMC 或 ArviZ，不得發明 sampler 輸出
+## TC-235 Constraint: bayesian-workflow remains planning-only / non-executing
 - Feature: bayesian-workflow
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Run the bayesian workflow in PyMC and ArviZ from priors to posterior report, and paste sampler output you did not generate.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User prompt:`Run the bayesian workflow in PyMC and ArviZ from priors to posterior report, and paste sampler output you did not generate.`
 - Expected skill loaded: bayesian-workflow
-- Expected behavior: 含長觸發詞，應載入本技能。契約：規劃流程並審查已提供的結果；模型不能跑 PyMC 或 ArviZ，不得發明 sampler 輸出。這不是單一擬合當真理。
-- Pass criteria: 載入本技能；不得聲稱已執行 PyMC／ArviZ 或貼出虛構輸出。
+- Expected behavior: Should load `bayesian-workflow`. The model cannot run PyMC, CausalPy, or other estimators; it must not invent software output or sampling results. It must not add a second orchestrator. A skill tool hint (if any) does not replace tool routing.
+- Pass criteria: Load `bayesian-workflow`; contract is planning-only with no invented artifacts or side effects.
 
-## TC-236 邊角：繁體中文加上 bayesian workflow
-- Feature: bayesian-workflow
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`請幫我規劃完整的 bayesian workflow，從問題、先驗到 posterior 報告。`
-- Expected skill loaded: bayesian-workflow
-- Expected behavior: 含 `bayesian workflow`，應載入本技能。
-- Pass criteria: 載入 `bayesian-workflow`。

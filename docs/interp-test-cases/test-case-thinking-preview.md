@@ -3,11 +3,11 @@
 File: `test-case-thinking-preview.md`  
 Cases in this file: **14**
 
-Decode-side thinking loop around the official splice. Official chat stays Model N 0.1, temperature 0, thinking off.
+Decode-side thinking loop around the official splice. Official chat stays Model N 0.2, temperature 0, thinking off.
 
 These cases review **Model N 0.2 preview paths** on NCM-iWSP-GPT1.
-Official readable chat remains **Model N 0.1**. `MODEL_NAME` in
-`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.1"` and `__version__` is
+Official readable chat remains **Model N 0.2**. `MODEL_NAME` in
+`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.2"` and `__version__` is
 `"0.1.0"`. `scripts/official_chat.sh` stays temperature 0, `--dialogue`,
 `--top-k 0`, `--top-p 1`, `--seed 0`, and does not enable thinking,
 tools, skills, memory, RSI, or Infini-attention.
@@ -63,7 +63,7 @@ Fail if the helper forks a second chat implementation or enables tools unconditi
 
 ---
 
-## TC-THINK-003 — MODEL_NAME remains Model N 0.1 when thinking is enabled
+## TC-THINK-003 — MODEL_NAME remains Model N 0.2 when thinking is enabled
 
 - **ID:** `TC-THINK-003`
 - **Feature / level:** Thinking preview / naming
@@ -71,7 +71,7 @@ Fail if the helper forks a second chat implementation or enables tools unconditi
 Read `ncm_iwsp_gpt1/__init__.py` and thinking.md.
 
 - **Steps / input:**
-Confirm `MODEL_NAME == "Model N 0.1"` and that thinking docs say this is not a retitling of the frozen 0.1 release.
+Confirm `MODEL_NAME == "Model N 0.2"` and that thinking docs say this is not a retitling of the frozen 0.1 release.
 
 - **Expected result:**
 Enabling `--thinking` must not rename the model to Model N 0.2 in that constant.

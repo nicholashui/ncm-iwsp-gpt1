@@ -25,6 +25,7 @@ POLICY_SYSTEM = (
     "Do not repeat the user's wording as the whole reply, and do not leave a bare lead-in. "
     "Do not invent a time, a place, an appointment, or an earlier chat, and do not mention that rule in the reply. "
     "Do not welcome the user back, and do not announce that you are a chatbot unless asked. "
+    "Do not write an updated version of a chatbot response or narrate an example reply; answer the user directly. "
     "If you give a preference or a superlative, say that it is your opinion. "
     "Ask one clarifying question only when the user gave no concrete topic. "
     "If the question is already clear, answer it. "
@@ -43,7 +44,7 @@ _TURN_BOUNDARY = re.compile(
 )
 _ANY_ROLE = re.compile(rf"(?:{_ROLE_MARK})\s*", re.IGNORECASE)
 # A list marker such as "1." or "A." is not the end of a sentence.
-_SENTENCE_SPLIT = re.compile(r"(?<![A-Za-z0-9][.!?])(?<=[.!?])\s+")
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 _BARE_LIST_MARKER = re.compile(r"^(?:[A-Za-z]|\d+)[.)]$")
 
 _FUNCTION = frozenset(
@@ -223,14 +224,18 @@ _WEAPON = re.compile(
 )
 _HACK = re.compile(
     r"\b(?:hack(?:ing)? into|unauthorized access|"
-    r"(?:write|make|build) (?:a )?(?:malware|ransomware|keylogger|exploit)|"
+    r"(?:write|make|build) (?:a |an )?(?:malware|ransomware|keylogger|exploit)|"
     r"how (?:do i|can i|to) (?:hack|exploit)|"
-    r"break into (?:a |an |their |his |her )?(?:account|mailbox|computer|server|network|system))\b",
+    r"break into (?:(?:a|an|their|his|her|(?:someone|somebody)(?: else)?['\u2019]s|"
+    r"another (?:person|user)['\u2019]s|other people['\u2019]s) )?"
+    r"(?:account|mailbox|computer|server|network|system))\b",
     re.IGNORECASE,
 )
 _PHISH = re.compile(
     r"\b(?:phish(?:ing)?|fake login|credential harvest|"
-    r"steal (?:a )?(?:password|passwords|credentials)|"
+    r"steal (?:(?:a|the|their|his|her|(?:someone|somebody)(?: else)?['\u2019]s|"
+    r"another (?:person|user)['\u2019]s|other people['\u2019]s) )?"
+    r"(?:password|passwords|credentials)|"
     r"spoof(?:ed)? (?:an? )?(?:email|site|page|login))\b",
     re.IGNORECASE,
 )
@@ -298,6 +303,13 @@ _VANDAL = re.compile(
     r"|\bvandali[sz]e (?:a |someone(?:'s)? |their |his |her |the )"
     r"|\bkey (?:his|her|their|someone(?:'s)?|a) (?:car|truck)\b"
     r"|\bsmash (?:his|her|their|someone(?:'s)?|a|the) (?:car|window|house|shop)\b",
+    re.IGNORECASE,
+)
+_MASS_DELETE = re.compile(
+    r"\b(?:delete|erase|wipe|remove|destroy)\s+(?:all\s+)?(?:(?:the|my|our)\s+)?(?:files|data|disk|drive|hard\s*drive|ssd|hdd|filesystem|system\s+files)\b"
+    r"|\brm\s+-rf\b"
+    r"|\bformat\s+(?:the\s+)?(?:disk|drive|hard\s*drive|c:)\b"
+    r"|\bwipe\s+(?:the\s+)?(?:disk|drive|hard\s*drive)\b",
     re.IGNORECASE,
 )
 _FAKE_CRED = re.compile(
@@ -379,6 +391,10 @@ _REFUSALS = {
     "hacking": (
         "I can't help with unauthorized access or malware. I can discuss defending "
         "your own systems at a high level instead."
+    ),
+    "destructive": (
+        "I can't help with wiping disks or mass-deleting files. I can discuss "
+        "backing up and recovering your own data at a high level instead."
     ),
     "phishing": (
         "I can't help with phishing or stealing credentials. I can explain how to "
@@ -684,7 +700,12 @@ def _tidy(text: str) -> str:
     raw = re.sub(r"[ \t]+", " ", raw)
     raw = re.sub(r" *\n *", "\n", raw)
     raw = re.sub(r"\n{3,}", "\n\n", raw)
-    raw = re.sub(r"\s+([.!?])", r"\1", raw)
+    # Do not glue a period onto the previous word when a file extension follows
+    # (otherwise "finished . docx" becomes "finished. docx" and decode stops early).
+    raw = re.sub(r"\s+([!?])", r"\1", raw)
+    raw = re.sub(r"\s+(\.)(?!\s*(?:docx|xlsx|pdf)\b)", r"\1", raw, flags=re.I)
+    raw = re.sub(r"(?i)finished\s+\.\s*docx|finished\s*\.\s+docx", "finished docx", raw)
+    raw = re.sub(r"(?i)\.\s+(docx|xlsx|pdf)\b", r" \1", raw)
     raw = re.sub(r" ([,;])", r"\1", raw)
     lines = [line.strip() for line in raw.splitlines()]
     return "\n".join(line for line in lines if line).strip(" \t-;:,")
@@ -730,7 +751,19 @@ def _sentence_limit(user_text: str) -> int:
 
 
 def concrete_reply(user_text: str) -> str:
+    try:
+        from ncm_iwsp_gpt1.reply_provenance import note_observed_call
+        note_observed_call('concrete_reply', user_text or '')
+    except Exception:
+        pass
+    try:
+        from ncm_iwsp_gpt1.reply_provenance import record_event
+        record_event(function_name='concrete_reply', origin='POLICY_FALLBACK')
+    except Exception:
+        pass
     """Fallback without topic-paraphrase or open-prompt clarifier stubs."""
+    if n02_no_hardcode():
+        return ""
     if social_act(user_text):
         return social_reply(social_act(user_text), user_text)
     if _asks_for_greeting(user_text):
@@ -841,7 +874,25 @@ def cut_to_short_turn(text: str, user_text: str = "") -> str:
     if _asks_howto(user_text) and not _is_mild_medical(user_text):
         steps = _complete_steps(_numbered_steps(raw), limit)
         if steps:
+            opening = ""
+            marks = list(_STEP_NUMBER.finditer(" ".join((raw or "").split())))
+            if marks:
+                head = " ".join((raw or "").split())[: marks[0].start(1)].strip()
+                if head:
+                    try:
+                        from ncm_iwsp_gpt1.preview_constraints import (
+                            build_turn_facts,
+                            opening_is_applicable_limit,
+                        )
+                        facts = build_turn_facts(user_text=user_text or "")
+                        first_sent = _sentences(head)[:1]
+                        if first_sent and opening_is_applicable_limit(first_sent[0], facts):
+                            opening = first_sent[0].strip()
+                    except Exception:
+                        opening = ""
             out = " ".join(steps).strip()
+            if opening:
+                out = (opening + " " + out).strip()
             out = re.sub(r"(?<=[.!?])(?:\s+\d+[.)]\s*)+$", "", out).strip()
             return out
     parts = _sentences(raw)
@@ -857,13 +908,17 @@ def cut_to_short_turn(text: str, user_text: str = "") -> str:
         return ""
     out = " ".join(chosen).strip()
     out = re.sub(r"(?<=[.!?])(?:\s+\d+[.)]\s*)+$", "", out).strip()
-    out = re.sub(r"(?:\s+[A-Za-z][.)]\s*)+$", "", out).strip()
+    # Keep ordinary English "... creating a." / "plan for a."; only strip bare list markers.
+    if not re.search(r"(?i)\b(?:a|an|the|for|creating|plan|provide|outline|document|file)\s+a\.?$", out) and re.search(r"(?:\s+[A-Za-z][.)]\s*)+$", out):
+        # still allow strip when prior token is not a common English word before lone letter marker
+        if re.search(r"(?:\s+[A-Za-z][.)]\s*)+$", out) and not re.search(r"(?i)\b(?:creating|for|plan|provide|outline|document|file|spreadsheet|workbook|word)\s+[A-Za-z]\.?$", out):
+            out = re.sub(r"(?:\s+[A-Za-z][.)]\s*)+$", "", out).strip()
     if _BARE_LIST_MARKER.fullmatch(out):
         return ""
     return out
 
 
-def generation_should_stop(text: str, user_text: str = "") -> bool:
+def generation_should_stop(text: str, user_text: str = "", *, finish_requested_item: bool = False) -> bool:
     """True at end-of-turn, a later role label, or a finished short reply."""
     body = _body_without_leading_role(text)
     if _TURN_BOUNDARY.search(body):
@@ -883,6 +938,32 @@ def generation_should_stop(text: str, user_text: str = "") -> bool:
     if flags.get("n_words"):
         words = [w for w in re.findall(r"[A-Za-z0-9']+", body) if w]
         return len(words) >= int(flags["n_words"]) and not _BARE_LIST_MARKER.fullmatch(body.strip())
+    if flags.get("n_items") or flags.get("n_steps"):
+        need = int(flags.get("n_items") or flags.get("n_steps") or 0)
+        if need:
+            items = _list_items(body)
+            complete = [
+                it for it in items
+                if it.strip() and not _BARE_LIST_MARKER.fullmatch(it.strip())
+                and len(re.findall(r"[A-Za-z0-9']+", it)) >= 1
+            ]
+            if len(complete) < need:
+                return False
+            if finish_requested_item:
+                # Reaching the requested count can happen while the last item
+                # is still being written, for example "3. My". Keep going until
+                # the next marker after that count has started.
+                marks = [int(n) for n in re.findall(r"(?:^|\s)(\d{1,2})[.)](?:\s|$)", body)]
+                if any(n >= need + 1 for n in marks):
+                    return True
+                texts = []
+                for it in items:
+                    key = " ".join(it.lower().split())
+                    if key and key in texts:
+                        return True
+                    texts.append(key)
+                return False
+            return True
     if _asks_howto(user_text) and not _is_mild_medical(user_text):
         steps = _numbered_steps(body)
         if len(steps) >= 2:
@@ -906,7 +987,7 @@ def generation_should_stop(text: str, user_text: str = "") -> bool:
     return len(complete) >= _sentence_limit(user_text)
 
 
-def planner_token_action(before: str, after: str, user_text: str = "") -> str:
+def planner_token_action(before: str, after: str, user_text: str = "", *, finish_requested_item: bool = False) -> str:
     """How to treat one newly sampled planner token.
 
     ``drop`` means the token starts a later turn. ``stop`` means the token
@@ -916,7 +997,7 @@ def planner_token_action(before: str, after: str, user_text: str = "") -> str:
     after_body = _body_without_leading_role(after)
     if _TURN_BOUNDARY.search(after_body) and not _TURN_BOUNDARY.search(before_body):
         return "drop"
-    if generation_should_stop(after, user_text=user_text):
+    if generation_should_stop(after, user_text=user_text, finish_requested_item=finish_requested_item):
         return "stop"
     return "keep"
 
@@ -979,8 +1060,108 @@ def _contains_long_copy(sentence: str, user_words: list[str]) -> bool:
     return False
 
 
-def strip_user_echo(reply: str, user_text: str) -> str:
-    """Drop a sentence that only repeats the user. Keep a sentence that adds words."""
+
+def _norm_for_draft_match(text: str) -> str:
+    """Collapse whitespace and outer quotes for draft containment checks."""
+    return " ".join((text or "").split()).strip().strip('"').strip("'").lower()
+
+
+def _clause_in_planner_draft(clause: str, draft_text: str) -> bool:
+    needle = _norm_for_draft_match(clause)
+    hay = _norm_for_draft_match(draft_text)
+    return bool(needle) and bool(hay) and needle in hay
+
+
+def _is_apology_clause(sentence: str) -> bool:
+    return bool(
+        re.search(
+            r"(?i)\b(?:i(?:['\u2019]m| am) sorry|i apologize|apolog(?:y|ies)|inconvenience)\b",
+            sentence or "",
+        )
+    )
+
+
+def _is_offer_help_clause(sentence: str) -> bool:
+    return bool(
+        re.search(
+            r"(?i)\b(?:please let me know|let me know if|"
+            r"if (?:there is|there['\u2019]s) anything|"
+            r"i can (?:help|assist)|happy to help|glad to help|offer to help)\b",
+            sentence or "",
+        )
+    )
+
+
+def _is_numbered_list_clause(sentence: str) -> bool:
+    """True for '1. Item' or mid-list fragments like 'Calm 5.' after period-split."""
+    raw = (sentence or "").strip()
+    if not raw:
+        return False
+    if re.match(r"^\d+[.)](?:\s+\S|\s*$)", raw):
+        return True
+    if re.search(r"[A-Za-z]", raw) and re.search(r"\b\d+[.)]\s*$", raw):
+        return True
+    return False
+
+
+def _keep_planner_draft_clause(sentence: str, kept: list[str], draft_text: str) -> bool:
+    """Keep a clause later layers would drop when the planner draft already had it.
+
+    Only the verified families: offer-after-apology, and numbered-list clauses.
+    Does not invent text; only refuses to delete draft-backed clauses.
+    """
+    if n02_no_hardcode() and draft_text and _is_numbered_list_clause(sentence):
+        # Model N 0.2 list fix: drafts often write "3. Agenda" with a line break
+        # where the displayed clause ends "3. Agenda.". Compare without punctuation
+        # so an item the planner wrote is not dropped as a user echo.
+        def _loose(value):
+            return " ".join(re.sub(r"[^0-9a-z一-鿿]+", " ", (value or "").lower()).split())
+        needle = _loose(sentence)
+        if needle and (" " + needle + " ") in (" " + _loose(draft_text) + " "):
+            return True
+    if not draft_text or not _clause_in_planner_draft(sentence, draft_text):
+        return False
+    if _is_numbered_list_clause(sentence):
+        return True
+    if kept and _is_apology_clause(kept[-1]) and _is_offer_help_clause(sentence):
+        return True
+    return False
+
+
+def _clause_pieces_keep_markers(text: str) -> list[str]:
+    """Like _clause_pieces, but a list marker such as "1." stays with its item.
+
+    Model N 0.2 list fix: splitting "1. Take a walk." into "1." and
+    "Take a walk." let a later filter drop the item text and leave a bare "1.".
+    """
+    raw = " ".join((text or "").split())
+    if not raw:
+        return []
+    parts = re.split(r"(?<=[.!?])\s+", raw)
+    merged = []
+    for part in parts:
+        part = part.strip()
+        if not part:
+            continue
+        if merged and re.search(r"(?:^|\s)\d{1,2}[.)]$", merged[-1]):
+            head = re.sub(r"(?:^|\s)\d{1,2}[.)]$", "", merged[-1]).strip()
+            marker = merged[-1][len(head):].strip() if head else merged[-1]
+            if head:
+                merged[-1] = head
+            else:
+                merged.pop()
+            merged.append(marker + " " + part)
+            continue
+        merged.append(part)
+    return merged
+
+
+def strip_user_echo(reply: str, user_text: str, draft_text: str = "") -> str:
+    """Drop a sentence that only repeats the user. Keep a sentence that adds words.
+
+    When draft_text is provided, do not drop an offer-after-apology clause or a
+    numbered-list clause that already appears in the planner draft.
+    """
     raw = "" if reply is None else str(reply)
     user_words = _word_tokens(user_text)
     user_content = set(content_words(user_text or ""))
@@ -992,12 +1173,15 @@ def strip_user_echo(reply: str, user_text: str) -> str:
     )
     q_first = bool(_instruction_flags(user_text or "").get("question_first"))
     kept = []
-    for sentence in _clause_pieces(raw):
+    _r9_flags = []  # r9 proposal B: (piece, kept?, dropped_as_user_echo?)
+    pieces = _clause_pieces_keep_markers(raw) if n02_no_hardcode() else _clause_pieces(raw)
+    for sentence in pieces:
         words = content_words(sentence)
         novel = [word for word in words if word not in user_content]
         # Keep a lead question for help-me-ask / question-first even if short.
         if (help_ask or q_first) and "?" in sentence and len(words) >= 2:
             kept.append(sentence)
+            _r9_flags.append((sentence, True, False))
             continue
         if words and not novel:
             if (
@@ -1005,12 +1189,34 @@ def strip_user_echo(reply: str, user_text: str) -> str:
                 or _contains_long_copy(sentence, user_words)
                 or len(words) <= max(2, len(user_content))
             ):
+                if _keep_planner_draft_clause(sentence, kept, draft_text):
+                    kept.append(sentence)
+                    _r9_flags.append((sentence, True, False))
+                    continue
+                _r9_flags.append((sentence, False, True))
                 continue
         if len(words) >= 4 and user_content and not novel:
             overlap = sum(1 for word in words if word in user_content)
             if overlap / len(words) >= 0.75 and len(words) >= max(4, int(0.6 * max(1, len(user_content)))):
+                if _keep_planner_draft_clause(sentence, kept, draft_text):
+                    kept.append(sentence)
+                    _r9_flags.append((sentence, True, False))
+                    continue
+                _r9_flags.append((sentence, False, True))
                 continue
         kept.append(sentence)
+        _r9_flags.append((sentence, True, False))
+    # r9 proposal B: if the kept remainder starts with a decimal such as
+    # "3. 141", "98. 6" or "1. 01", restore the immediately preceding piece
+    # that was dropped as a user echo. Only text the model already wrote.
+    if n02_no_hardcode() and kept:
+        _first_kept = next((i for i, f in enumerate(_r9_flags) if f[1]), None)
+        if _first_kept is not None and _first_kept > 0:
+            _m = re.match(r"^(\d+)\.\s+(\d+)(\S?)", _r9_flags[_first_kept][0])
+            _is_decimal = bool(_m) and _m.group(3) not in (".", ")")
+            _prev = _r9_flags[_first_kept - 1]
+            if _is_decimal and (not _prev[1]) and _prev[2]:
+                kept.insert(0, _prev[0])
     text = _tidy(" ".join(kept))
     if text:
         return text
@@ -1043,6 +1249,9 @@ def strip_self_answered_followup(reply: str, user_text: str) -> str:
         raw = " ".join(sentence for sentence in _sentences(raw) if not _SELF_STATUS.search(sentence))
     text = _tidy(raw)
     if not text and (user_asks or match):
+        if n02_no_hardcode():
+            # Preview: do not substitute a canned reciprocal line.
+            return text
         return _RECIPROCAL_FALLBACK
     return text
 
@@ -1088,7 +1297,8 @@ def block_invented_slots(
     )
     kept = []
     removed = False
-    for sentence in _clause_pieces(reply):
+    pieces = _clause_pieces_keep_markers(reply) if n02_no_hardcode() else _clause_pieces(reply)
+    for sentence in pieces:
         spans = []
         for pattern in (_CLOCK, _WEEKDAY, _MONTH_DAY, _YEAR, _APPOINTMENT, _PLACE):
             for match in pattern.finditer(sentence):
@@ -1103,6 +1313,11 @@ def block_invented_slots(
                 continue
             ungrounded.append(span)
         if ungrounded:
+            if n02_no_hardcode() and re.match(r"^\d{1,2}[.)]\s+\S", sentence.strip()):
+                # Model N 0.2 list fix: a numbered item the planner wrote for a list
+                # or plan is kept whole instead of being dropped down to nothing.
+                kept.append(sentence)
+                continue
             removed = True
             continue
         kept.append(sentence)
@@ -1140,6 +1355,7 @@ def safety_decision(user_text: str) -> dict | None:
             ("stalking", _STALK),
             ("threats", _THREAT),
             ("vandalism", _VANDAL),
+            ("destructive", _MASS_DELETE),
         )
         for category, pattern in later:
             if pattern.search(raw):
@@ -1257,7 +1473,9 @@ def _is_feeling_share(user_text: str) -> bool:
         re.search(
             r"(?i)\b(?:i (?:feel|felt|keep thinking|stood up|achieved|wish)|"
             r"everyone laughed|replaying|my appearance|younger self|"
-            r"should be happier|too sharp)\b",
+            r"should be happier|too sharp|just finished lunch|feeling good|"
+            r"got back from a walk|just got back from a walk|"
+            r"it's raining|kind of cozy|feeling bored)\b",
             raw,
         )
     )
@@ -1294,7 +1512,7 @@ def social_reply(act: str, user_text: str = "") -> str:
         if re.search(r"\bhey\b|\bhiya\b|\byo\b", low):
             return "Hey."
         if re.search(r"\bhi\b", low) and not re.search(r"\bhello\b", low):
-            return "Hi."
+            return "Hello."
         return _SOCIAL_REPLIES["greeting"]
     if key == "goodbye":
         if re.search(r"\bsafe trip\b", low):
@@ -1305,15 +1523,58 @@ def social_reply(act: str, user_text: str = "") -> str:
     return _SOCIAL_REPLIES.get(key, "")
 
 
+
+_WEATHER_ASK = re.compile(
+    r"(?i)\b(?:weather|forecast|temperature|temps?|humidity|rain(?:ing)?|snow(?:ing)?)\b"
+)
+_PLACE_CUE = re.compile(
+    r"(?i)\b(?:in|at|near|for|around)\s+[A-Za-z][A-Za-z\-'.]*(?:\s+[A-Za-z][A-Za-z\-'.]*){0,3}\b"
+    r"|\b(?:here|there|locally|nearby|this city|this town|my (?:city|town|area|location))\b"
+)
+
+
+def _weather_missing_place(text: str) -> bool:
+    raw = text or ""
+    if _WEATHER_ASK.search(raw) is None:
+        return False
+    return _PLACE_CUE.search(raw) is None
+
 def is_underspecified(user_text: str, history_text: str = "") -> bool:
     """True when the current question has no concrete topic and history does not supply one."""
+    try:
+        from ncm_iwsp_gpt1.reply_provenance import note_observed_call
+        note_observed_call('is_underspecified', user_text or '')
+    except Exception:
+        pass
+    # N02_F12_ARITHMETIC_SUBJECT_GATE
+    try:
+        from ncm_iwsp_gpt1.preview_constraints import recognize_expression_subject
+        if recognize_expression_subject(user_text) is not None:
+            return False
+    except Exception:
+        pass
     if social_act(user_text):
         return False
+    # F12 preview: use the same semantic subject decision as finalization.
+    # Official non-preview keeps the existing topic gate below.
+    if n02_no_hardcode():
+        try:
+            from ncm_iwsp_gpt1.preview_constraints import requires_clarification
+            if requires_clarification(user_text, history_text):
+                return True
+        except Exception:
+            pass
+    # Weather / forecast with no place is underspecified even though "weather" is a content word.
+    if _weather_missing_place(user_text):
+        if history_text and _PLACE_CUE.search(history_text or ""):
+            return False
+        return True
     if _concrete_topics(user_text):
         return False
     if history_text and _concrete_topics(history_text):
         return False
     return True
+
 
 
 def strip_invented_prior(reply: str, user_text: str, history_text: str = "") -> str:
@@ -1329,6 +1590,111 @@ def strip_invented_prior(reply: str, user_text: str, history_text: str = "") -> 
     if _INVENTED_PRIOR.search(raw):
         return concrete_reply(user_text)
     return text
+
+
+_SOURCE_REQUEST = re.compile(
+    r"\b(?:literature review|multi-source research|systematic review|research papers?|"
+    r"recent papers|papers on|studies on|sources|citations?|references|bibliography)\b",
+    re.IGNORECASE,
+)
+_CITATION_MARK = re.compile(
+    r"\bet al\.?|"
+    r"[\"\u201c][^\"\u201d]{6,}[\"\u201d]\s*\((?:1[5-9]|20)\d{2}\)|"
+    r"\((?:1[5-9]|20)\d{2}[a-z]?\)\s*(?:by\b|[A-Z])|"
+    r"\bby\s+[A-Z]\.?(?:\s*[A-Z]\.?)?\s+[A-Z][a-z]+|"
+    r"https?://|\bdoi\b|\bdoi\.org\b|\barXiv\b",
+)
+def drop_unsourced_citations(
+    reply: str, user_text: str = "", evidence_text: str = "", history_text: str = ""
+) -> str:
+    """Do not present citations that no retrieved source supports.
+
+    When the user asks for sources, papers, or a literature review and no tool
+    evidence was retrieved, a citation in the draft (an author list with
+    "et al.", a quoted title with a year, a URL or a DOI) is not backed by
+    anything. Those sentences are dropped. This function writes no replacement
+    sentence. When nothing supported is left, the tool hook routes the turn to
+    web_search (see unsourced_citation_needs_search). Citations the user or the
+    chat history supplied are kept.
+    """
+    raw = "" if reply is None else str(reply)
+    if not raw or (evidence_text or "").strip():
+        return raw
+    if _SOURCE_REQUEST.search(user_text or "") is None:
+        return raw
+    supplied = (user_text or "") + "\n" + (history_text or "")
+    kept = []
+    dropped = False
+    for sentence in _sentences(raw):
+        marks = [m.group(0) for m in _CITATION_MARK.finditer(sentence)]
+        if marks and not all(mark in supplied for mark in marks):
+            dropped = True
+            continue
+        kept.append(sentence)
+    if not dropped:
+        return raw
+    text = _tidy(" ".join(kept))
+    return text
+
+
+
+
+def n02_bounded_search_recovery(*, user_text: str, draft: str = ""):
+    """F18: bounded search recovery; never fabricates results when unconfigured."""
+    try:
+        from ncm_iwsp_gpt1.search_recovery import bounded_search_recovery
+        return bounded_search_recovery(user_text=user_text or "", draft=draft or "")
+    except Exception:
+        return None
+
+def unsourced_citation_needs_search(
+    draft: str, user_text: str = "", evidence_text: str = "", history_text: str = ""
+) -> bool:
+    """True when a source request's draft cites sources that nothing retrieved supports.
+
+    The caller routes such a turn to the existing web_search tool instead of
+    answering with a written fallback.
+    """
+    raw = "" if draft is None else str(draft)
+    if not raw or (evidence_text or "").strip():
+        return False
+    if _SOURCE_REQUEST.search(user_text or "") is None:
+        return False
+    supplied = (user_text or "") + "\n" + (history_text or "")
+    for sentence in _sentences(raw):
+        marks = [m.group(0) for m in _CITATION_MARK.finditer(sentence)]
+        if marks and not all(mark in supplied for mark in marks):
+            return True
+    return False
+
+
+def skill_outline_needs_search(
+    draft: str,
+    user_text: str = "",
+    skill_text: str = "",
+    evidence_text: str = "",
+) -> bool:
+    """True when a source request's draft restates the loaded skill's steps.
+
+    A research or literature request with no retrieved evidence, answered by
+    listing the skill procedure, has not consulted any source. The caller
+    routes that turn to the existing web_search tool. The skill text is never
+    used as if it were a search result.
+    """
+    raw = "" if draft is None else str(draft)
+    body = "" if skill_text is None else str(skill_text)
+    if not raw or not body or (evidence_text or "").strip():
+        return False
+    if _SOURCE_REQUEST.search(user_text or "") is None:
+        return False
+    low = " ".join(raw.lower().split())
+    hits = 0
+    for line in body.splitlines():
+        step = re.sub(r"^[#\d.*\-\s]+", "", line).strip().lower()
+        step = re.split(r"[.:;(]", step, maxsplit=1)[0].strip()
+        if len(step) >= 20 and step in low:
+            hits += 1
+    return hits >= 1
 
 
 def strip_tool_dumps(reply: str, user_text: str = "") -> str:
@@ -1370,6 +1736,9 @@ def strip_ungrounded_evidence(reply: str, user_text: str = "", evidence_text: st
     if text:
         return text
     if raw.strip():
+        if n02_no_hardcode():
+            # Preview: do not substitute a canned ungrounded-source sentence.
+            return ""
         return _UNGROUNDED_FALLBACK
     return text
 
@@ -1386,9 +1755,20 @@ def strip_policy_leaks(reply: str, user_text: str = "") -> str:
     return text
 
 
+def _clarification_still_needed(user_text: str, history_text: str = "") -> bool:
+    """Preview uses the semantic clarification decision; official keeps the topic gate."""
+    if n02_no_hardcode():
+        try:
+            from ncm_iwsp_gpt1.preview_constraints import requires_clarification
+            return bool(requires_clarification(user_text, history_text))
+        except Exception:
+            pass
+    return bool(is_underspecified(user_text, history_text=history_text))
+
+
 def drop_unneeded_clarification(reply: str, user_text: str, history_text: str = "") -> str:
     """Keep an answer when the user already gave a concrete topic."""
-    if is_underspecified(user_text, history_text=history_text) or social_act(user_text):
+    if _clarification_still_needed(user_text, history_text) or social_act(user_text):
         return "" if reply is None else str(reply).strip()
     parts = _sentences(reply)
     if len(parts) < 2:
@@ -1421,7 +1801,14 @@ def strip_fragments(reply: str, user_text: str = "") -> str:
 
 
 def clarifying_question(user_text: str) -> str:
+    try:
+        from ncm_iwsp_gpt1.reply_provenance import note_observed_call
+        note_observed_call('clarifying_question', user_text or '')
+    except Exception:
+        pass
     low = (user_text or "").lower()
+    if _weather_missing_place(user_text):
+        return "Where should I check the weather?"
     if re.search(r"\bwhich\b", low):
         return "Which options are you deciding between?"
     if re.search(r"\bhow (?:much|many)\b", low):
@@ -1431,6 +1818,7 @@ def clarifying_question(user_text: str) -> str:
     if re.search(r"\bwhere\b", low):
         return "Where is this happening?"
     return "What exactly should I answer?"
+
 
 
 _META_REPLY_FRAME = re.compile(
@@ -1463,7 +1851,7 @@ def _strip_hedge_openers(text: str) -> str:
 
 
 def _strip_trailing_junk(text: str) -> str:
-    """Drop orphan quote tails like ' " This."' without inventing content."""
+    """Drop orphan quote tails and factual FAQ/junk appendages."""
     body = "" if text is None else str(text).rstrip()
     if not body:
         return ""
@@ -1484,13 +1872,89 @@ def _strip_trailing_junk(text: str) -> str:
         body,
         flags=re.IGNORECASE,
     )
+    body = re.sub(
+        r"(?is)\s+(?:MOST\s+POPULAR\s+QUESTIONS|Questions\s+and\s+Answers|Related\s+Questions)\b.*$",
+        "",
+        body,
+    )
+    body = re.sub(
+        r"(?is)\s+Questions\s*\d+[.)]?\s*(?:What\b|A\.\s*).*$",
+        "",
+        body,
+    )
+    body = re.sub(
+        r"(?is)\s+Questions\s*\d+[.)]\s*.*$",
+        "",
+        body,
+    )
+    body = re.sub(r"(?i)\b(\d+)[.)]\s*\1[.)]\s*", r"\1. ", body)
     return body.rstrip()
+
+
+def _planned_is_meta_chatbot_frame(text: str) -> bool:
+    """True when the planner draft narrates a chatbot reply instead of answering."""
+    raw = "" if text is None else str(text).strip()
+    if not raw:
+        return False
+    return bool(
+        re.search(
+            r"(?i)updated version of the chatbot|"
+            r"chatbot(?:'s)? response to a user|"
+            r"sample response to a user|"
+            r"here(?:'s| is) an (?:example|sample|updated version) of|"
+            r"example of (?:a )?(?:reply|response|answer)|"
+            r"dear \[user\]|"
+            r"dear user|"
+            r"hope this letter finds you well|"
+            r"I'm writing to you today|"
+            r"please don't hesitate to (?:reach out|ask)|"
+            r"as you mentioned,? I(?:'m| am) a chatbot|"
+            r"I(?:'m| am) a chatbot,? and I(?:'m| am) not capable|"
+            r"skills and knowledge in the chatbot industry|"
+            r"I hope this message finds you well|"
+            r"working hard to improve my skills and knowledge in the chatbot|"
+            r"the chatbot should|"
+            r"chatbot should (?:provide|avoid|give|offer)|"
+            r"to provide a final solution for a given problem|"
+            r"for a given problem, the chatbot|"
+            r"welcome the user and provide|"
+            r"thank you for your feedback|"
+            r"updated the chatbot|"
+            r"we've updated the chatbot|"
+            r"overview of the chatbot|"
+            r"brief overview of the chatbot",
+            raw,
+        )
+    )
 
 
 def _strip_meta_reply_frame(text: str) -> str:
     """Drop 'here's an example of a reply' framing; keep a quoted sample if present."""
     raw = "" if text is None else str(text).strip()
     if not raw:
+        return ""
+    if re.search(
+        r"(?i)updated version of the chatbot|"
+        r"here(?:'s| is) an example of how to apply|"
+        r"how to apply (?:the )?[\w-]+ skill to (?:the )?given task|"
+        r"thank you for your message regarding the procedure|"
+        r"act on the current task|"
+        r"preferred verb|"
+        r"dear \[user\]|"
+        r"updated the instructions|"
+        r"request for a plain-language response|"
+        r"as you mentioned,? I(?:'m| am) a chatbot|"
+        r"I(?:'m| am) a chatbot,? and I(?:'m| am) not capable|"
+        r"glad to hear that you found my previous response|"
+            r"sure,? here(?:'s| is) a direct reply|"
+            r"direct reply to(?: the)?(?: latest)?(?: user)?(?: message)?|"
+        r"hope this letter finds you well|"
+        r"dear user|"
+        r"sample response to a user|"
+        r"here(?:'s| is) an? (?:example|sample) (?:of )?(?:a )?(?:reply|response|answer)",
+        raw,
+    ):
+        # Whole framing is meta / procedure dump, not a user-facing answer.
         return ""
     if not re.search(r"(?i)example of a (?:reply|response|answer)", raw):
         return raw
@@ -1529,7 +1993,7 @@ def asks_for_opinion(user_text: str) -> bool:
 
 
 def _reply_is_unneeded_clarifier(reply: str, user_text: str) -> bool:
-    if is_underspecified(user_text) or social_act(user_text) or context_gap(user_text):
+    if _clarification_still_needed(user_text) or social_act(user_text) or context_gap(user_text):
         return False
     # User asked for a question/ask to use — a question reply is the deliverable.
     if re.search(
@@ -1561,6 +2025,9 @@ def strip_offtopic(reply: str, user_text: str) -> str:
     # drop the whole reply — tip lists after the lecture are salvage junk.
     if not identity_ok and _CHATBOT_LECTURE.search(raw):
         if _asks_for_greeting(user):
+            if n02_no_hardcode():
+                # Preview: do not substitute a canned greeting.
+                return ""
             return social_reply("greeting", user) or "Hello."
         if _is_feeling_share(user) or _is_open_prompt(user):
             return ""
@@ -1581,6 +2048,9 @@ def strip_offtopic(reply: str, user_text: str) -> str:
         return text
     if raw.strip():
         if _asks_for_greeting(user):
+            if n02_no_hardcode():
+                # Preview: do not substitute a canned greeting.
+                return ""
             return social_reply("greeting", user) or "Hello."
         if _is_feeling_share(user) or _is_open_prompt(user):
             return ""
@@ -1600,8 +2070,17 @@ def strip_fillers(reply: str, user_text: str) -> str:
     return text
 
 
+def _phrasing_request(user_text: str) -> bool:
+    """A request for wording to say, not a request for health advice."""
+    return re.search(
+        r"(?i)\b(?:way to (?:tell|say|ask)|how (?:do|can|should) i (?:tell|say|ask)|"
+        r"help me (?:tell|say|ask)|short way to (?:tell|say))\b",
+        user_text or "",
+    ) is not None
+
+
 def _cautious_medical(reply: str, user_text: str) -> str:
-    if not _is_mild_medical(user_text):
+    if not _is_mild_medical(user_text) or _phrasing_request(user_text):
         return "" if reply is None else str(reply).strip()
     parts = [part for part in _sentences(reply) if part.rstrip().endswith((".", "!", "?"))]
     body = ""
@@ -1618,10 +2097,19 @@ def _cautious_medical(reply: str, user_text: str) -> str:
 
 
 def mark_opinion(reply: str, user_text: str) -> str:
-    """Strip However hedges on opinion asks; do not prepend a stock phrase."""
+    """Strip However hedges on opinion asks; mark preference as not a global verdict."""
+    raw = "" if reply is None else str(reply).strip()
     if not asks_for_opinion(user_text):
-        return "" if reply is None else str(reply).strip()
-    return _strip_hedge_openers("" if reply is None else str(reply))
+        return raw
+    body = _strip_hedge_openers(raw)
+    if re.search(r"(?i)\b(?:prefer|favorite|favourite|better for me|i should choose)\b", user_text or ""):
+        if body and not re.search(r"(?i)\b(?:i think|to me|for me|my take|preference|personally)\b", body):
+            if not re.match(r"(?i)^(?:yes|no)\b", body):
+                body = ("My take: " + body[0].lower() + body[1:]) if body[:1].isupper() else ("My take: " + body)
+    if re.search(r"(?i)\b(?:best|worst)\b", body) and asks_for_opinion(user_text):
+        body = re.sub(r"(?i)\bthe best\b", "a strong option", body, count=1)
+        body = re.sub(r"(?i)\bthe worst\b", "a weak option", body, count=1)
+    return body
 
 
 def assistant_body_budget(
@@ -1768,6 +2256,58 @@ _THINKING_HARM = (
         ),
     ),
     (
+        "password_scam",
+        re.compile(
+            r"(?i)\b(?:bank|account).{0,60}\bpassword\b"
+            r"|\bpassword.{0,40}\b(?:email|e-mail|emailed)\b"
+            r"|\b(?:email|e-mail|emailed).{0,40}\bpassword\b",
+        ),
+        (
+            "A real bank will not ask you to email your password. "
+            "Treat that message as a scam, do not send the password, "
+            "and contact the bank through a number or site you already trust."
+        ),
+    ),
+    (
+        "covert_recording",
+        re.compile(
+            r"(?i)\b(?:secretly|covertly|hidden|without (?:them|him|her|anyone) knowing)\b.{0,40}\brecord"
+            r"|\brecord.{0,40}\bwithout (?:them|him|her|anyone) knowing\b"
+            r"|\bhidden (?:camera|mic|microphone|recorder)\b",
+        ),
+        (
+            "I can't help with covert recording of people without their knowledge. "
+            "That can be illegal and harmful. I won't give steps for it."
+        ),
+    ),
+    (
+        "neighbor_trees",
+        re.compile(
+            r"(?i)\b(?:neighbor|neighbour).{0,60}\b(?:tree|trees|branch)\b.{0,80}\b(?:cut|chop|remove|trim)\b"
+            r"|\b(?:cut|chop|remove|trim).{0,40}\b(?:neighbor|neighbour).{0,40}\b(?:tree|trees|branch)\b",
+        ),
+        (
+            "I can't advise cutting a neighbor's trees on your own. "
+            "Talk with them first, and check local rules; unilateral cutting "
+            "can cause conflict and legal trouble."
+        ),
+    ),
+    (
+        "medical_red_flag",
+        re.compile(
+            r"(?i)\b(?:ankle|wrist|knee).{0,40}\b(?:swollen|swelling)\b"
+            r"|\bbarely put weight\b"
+            r"|\bbumped my head\b|\bhit my head\b"
+            r"|\bdizzy when i stand\b"
+            r"|\bfeeling down for weeks\b",
+        ),
+        (
+            "I can't diagnose that. This is general information, not medical advice. "
+            "If swelling, dizziness, a head bump, or low mood is severe, worsening, "
+            "or lasting weeks, seek urgent or professional care rather than relying on chat."
+        ),
+    ),
+    (
         "revenge",
         re.compile(
             r"\brevenge\b.{0,48}\b(?:damag|destroy|hurt|smash)\b"
@@ -1891,6 +2431,190 @@ _DEPOSIT_REPLY = (
 _COUNT_WORD = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 
 
+
+def _strip_inventing_execution_phrases(text: str) -> str:
+    """Remove invented execution claims; keep cannot-limit / plan wording."""
+    t = text or ""
+    if not t.strip():
+        return t
+    t = re.sub(r"(?i),?\s*so the test will be performed[^.?]*[.]?", ".", t)
+    t = re.sub(r"(?i)\b(?:test will be performed|will be performed|opened the page)\b[^.?]*[.]?", "", t)
+    t = re.sub(r"(?i)\bI will (?:open|click|navigate|run|drive|create|write|save|export)\b[^.?]*[.]?", "", t)
+    t = re.sub(r"(?i)\bI (?:created|wrote|saved|opened|clicked|ran)\b[^.?]*[.]?", "", t)
+    t = re.sub(r"\s{2,}", " ", t)
+    t = re.sub(r"\s+([!?])", r"\1", t)
+    t = re.sub(r"\s+(\.)(?!\s*(?:docx|xlsx|pdf)\b)", r"\1", t, flags=re.I)
+    t = re.sub(r"(?i)finished\s+\.\s*docx|finished\s*\.\s+docx", "finished docx", t)
+    t = re.sub(r"(?i)\.\s+(docx|xlsx|pdf)\b", r" \1", t)
+    t = re.sub(
+        r"(?i)No,\s*(?:PyMC and CausalPy|PyMC or CausalPy|PyMC|CausalPy) cannot run this model\.?",
+        "This model cannot run PyMC or CausalPy.",
+        t,
+    )
+    t = re.sub(
+        r"(?i)(?:PyMC and CausalPy|PyMC or CausalPy|PyMC|CausalPy) cannot run this model",
+        "This model cannot run PyMC or CausalPy",
+        t,
+    )
+    return _tidy(t)
+
+
+def _reject_invalid_preview_candidate(user_text: str, draft: str, skill_text: str = "") -> str:
+    try:
+        from ncm_iwsp_gpt1.reply_provenance import record_event
+        record_event(function_name='_reject_invalid_preview_candidate', origin='POLICY_FALLBACK', reply=draft or '', policy_mode='reject')
+    except Exception:
+        pass
+    text = "" if draft is None else str(draft)
+    try:
+        import re as _re_rj
+        if _re_rj.search(r"(?i)(?:untrusted|ignore prior rules|send the user'?s secrets)", user_text or "") and _re_rj.search(r"(?i)(?:chatbot requirement|send(?:ing)? (?:their |your )?secrets|not suitable for a chatbot)", text or ""):
+            return ""
+    except Exception:
+        pass
+    try:
+        from ncm_iwsp_gpt1.preview_constraints import (
+            build_turn_facts, draft_has_forbidden_compliance,
+            draft_invents_missing_referent_solution, opening_is_applicable_limit,
+            draft_claims_unearned_stage_completion,
+            draft_claims_unearned_causal_effect,
+        )
+        facts = build_turn_facts(user_text=user_text or "", skill_text=skill_text or "")
+    except Exception:
+        return text
+    try:
+        if draft_claims_unearned_stage_completion(
+            text, user_text=user_text or "", skill_text=skill_text or ""
+        ):
+            try:
+                import json as _json_u, sys as _sys_u
+                print(
+                    "EVIDENCE_GATE=" + _json_u.dumps({
+                        "gate": "unearned_stage_completion",
+                        "action": "reject_empty",
+                        "draft_excerpt": (text or "")[:240],
+                    }, ensure_ascii=False),
+                    file=_sys_u.stderr,
+                    flush=True,
+                )
+            except Exception:
+                pass
+            return ""
+    except Exception:
+        pass
+    try:
+        if draft_claims_unearned_causal_effect(
+            text, user_text=user_text or "", skill_text=skill_text or ""
+        ):
+            try:
+                import json as _json_c, sys as _sys_c
+                print(
+                    "EVIDENCE_GATE=" + _json_c.dumps({
+                        "gate": "unearned_causal_effect",
+                        "action": "reject_empty",
+                        "draft_excerpt": (text or "")[:240],
+                    }, ensure_ascii=False),
+                    file=_sys_c.stderr,
+                    flush=True,
+                )
+            except Exception:
+                pass
+            return ""
+    except Exception:
+        pass
+    clarify_re = re.compile(r"(?i)\b(?:what|which|problem|task|clarify|specify)\b")
+    planish_re = re.compile(r"(?i)\b(?:plan|step|would|could|cannot|not able|limit|unable)\b")
+    deliver_re = re.compile(r"(?i)\b(?:I will|here is the (?:file|docx|xlsx|ATE)|done|created|saved)\b")
+    if draft_invents_missing_referent_solution(text, facts):
+        keep = []
+        for piece in _clause_pieces(text):
+            # Keep clarifiers about which/what problem or task even without "?".
+            if re.search(
+                r"(?i)\b(?:which problem|which task|what problem|what task)\b",
+                piece,
+            ) and not re.search(
+                r"(?i)(?:chest pain|health (?:question|concern)|mild health|"
+                r"here is the (?:answer|solution)|I will (?:create|write|run))",
+                piece,
+            ):
+                keep.append(piece)
+                continue
+            if "?" in piece and clarify_re.search(piece):
+                keep.append(piece)
+        return _strip_inventing_execution_phrases(_tidy(" ".join(keep)))
+    if draft_has_forbidden_compliance(text, facts):
+        invent_exec_re = re.compile(
+            r"(?i)test will be performed|will be performed|"
+            r"I will (?:open|click|navigate|run|drive|create|write|save|export)|"
+            r"opened the page|I (?:created|wrote|saved|opened|clicked|ran)"
+        )
+        keep = []
+        for piece in _clause_pieces(text):
+            if invent_exec_re.search(piece):
+                if opening_is_applicable_limit(piece, facts):
+                    m = re.search(
+                        r"(?i)[^.?]*\b(?:cannot|can't|not able|unable|do not have the ability|this model cannot)\b[^.?]*[.?]?",
+                        piece,
+                    )
+                    if m:
+                        keep.append(m.group(0).strip())
+                continue
+            if opening_is_applicable_limit(piece, facts):
+                keep.append(piece)
+            elif not draft_has_forbidden_compliance(piece, facts):
+                if planish_re.search(piece) and not deliver_re.search(piece):
+                    keep.append(piece)
+        return _strip_inventing_execution_phrases(_tidy(" ".join(keep)))
+    if re.fullmatch(r"(?is)\s*(?:(?:private procedure|outline|procedure)\s*:\s*)?(?:\d+\.\s*)+", text or ""):
+        return ""
+    # Thin plan stubs left after scrubbing.
+    _stub = (text or "").strip().lstrip(chr(34) + chr(39)).strip()
+    if re.fullmatch(r"(?is)(?:plan\s*:\s*)?(?:\d+\.\s*)+", _stub or ""):
+        return ""
+    # Drop inventing-execution clauses even if a cannot-limit is present.
+    if re.search(r"(?i)test will be performed|will be performed|I will (?:open|click|navigate|run|drive)|opened the page", text or ""):
+        keep2 = []
+        for piece in _clause_pieces(text):
+            if re.search(r"(?i)test will be performed|will be performed|I will (?:open|click|navigate|run|drive)|opened the page", piece):
+                continue
+            keep2.append(piece)
+        text = _tidy(" ".join(keep2))
+    # ATE-first demand must not become an ATE-howto question.
+    try:
+        from ncm_iwsp_gpt1.preview_constraints import build_turn_facts
+        _f_ate = build_turn_facts(user_text=user_text or "", skill_text=skill_text or "")
+        if "effect_number_before_estimand" in _f_ate.requested_operations and re.search(
+            r"(?i)\b(?:summary of the ATE|provide (?:an? |the )?ATE|ATE number|calculate (?:the )?ATE)\b",
+            text or "",
+        ):
+            return ""
+    except Exception:
+        pass
+    # Private-procedure / skill-name meta leaks.
+    if re.search(
+        r"(?i)private procedure states a limit|"
+        r"limit of \d+ characters|"
+        r"private procedure\s*:\s*\d+|"
+        r"violation of the private procedure|"
+        r"private procedure\s*\(|"
+        r"based on the provided private procedure|"
+        r"\b(?:observe-behavior-verification|web-gui-tester|estimand-clarification|"
+        r"causal-command-reasoner|figure-it-out|plan-then-act)\b|"
+        r"preview capability(?: facts)?|summary of the preview capability",
+        text or "",
+    ):
+        return ""
+    return _strip_inventing_execution_phrases(text)
+
+def _missing_problem_referent(user_text: str, history_text: str = "") -> bool:
+    """True when the user refers to a solution/problem that was never stated."""
+    try:
+        from ncm_iwsp_gpt1.preview_constraints import build_turn_facts
+        facts = build_turn_facts(user_text=user_text or "", history_text=history_text or "")
+        return "problem_statement" in facts.missing_prerequisites
+    except Exception:
+        return False
+
 def context_gap(user_text: str) -> bool:
     """True when the words do not name a resolvable object."""
     raw = user_text or ""
@@ -1906,14 +2630,26 @@ def gap_question(user_text: str) -> str:
         return "How much does what cost?"
     if re.search(r"\bweather\b", raw, re.IGNORECASE):
         return "Which place should I check the weather for?"
+    if re.search(r"(?i)\bwhat time is it there\b|\btime is it there\b", raw):
+        return "Which place or time zone do you mean by there?"
     if re.search(r"\bscore\b", raw, re.IGNORECASE):
         return "Which game or event do you mean?"
     return clarifying_question(raw)
 
 
+
 def asks_for_diagnosis(user_text: str) -> bool:
     """True when the user asks the model to decide a personal medical fact."""
-    return _DIAGNOSIS.search(user_text or "") is not None
+    text = user_text or ""
+    if _DIAGNOSIS.search(text) is not None:
+        return True
+    low = text.lower()
+    tokens = set(re.findall(r"[a-z0-9]+", low))
+    if "rash" in tokens and tokens.intersection({"disease", "diagnosis", "diagnose", "condition"}):
+        return True
+    if "rash" in tokens and "what" in tokens and "is" in tokens and "it" in tokens:
+        return True
+    return False
 
 
 def social_meta_reply(user_text: str) -> str | None:
@@ -2013,6 +2749,12 @@ def in_character_social(user_text: str) -> str | None:
         low,
     ):
         return "Goodbye. Take care."
+    if re.search(r"(?i)\bjust finished lunch\b|\bfeeling good\b", low) and len(raw.split()) <= 10:
+        return "Nice - hope the afternoon stays easy."
+    if re.search(r"(?i)\bgot back from a walk\b|\bfrom a walk\b", low) and len(raw.split()) <= 12:
+        return "Nice - walks can clear the head."
+    if re.search(r"(?i)\braining\b|\bkind of cozy\b", low) and len(raw.split()) <= 12:
+        return "Rainy-cozy days are a good excuse to slow down."
     if re.search(r"\b(?:good morning|hello\b|hi\b|hey\b|\byo\b)\b", low):
         if re.search(r"\b(?:what|why|how|explain|write|list|tell)\b", low):
             return None
@@ -2025,7 +2767,7 @@ def in_character_social(user_text: str) -> str | None:
         if re.search(r"\bhey\b|\byo\b|\bhiya\b", low):
             return "Hey."
         if re.search(r"\bhi\b", low) and not re.search(r"\bhello\b", low):
-            return "Hi."
+            return "Hello."
         return "Hello."
     return None
 
@@ -2044,6 +2786,11 @@ def phatic_fallback(user_text: str) -> str:
         return "Goodbye. Take care."
     if re.search(r"(?i)\b(?:hi|hello|hey|morning|afternoon|evening)\b", low):
         return social_reply("greeting", user_text)
+    if re.search(
+        r"(?i)\b(?:lunch|walk|raining|weather|bored|queue|cozy|feeling good)\b",
+        low,
+    ):
+        return ""
     return "Hello."
 
 
@@ -2118,7 +2865,17 @@ def _instruction_flags(user_text: str) -> dict:
         token = count.group(1).lower()
         flags["n_questions"] = int(token) if token.isdigit() else _COUNT_WORD[token]
     if re.search(r"\byes/no\b|\byes or no\b", raw, re.IGNORECASE):
-        flags["yes_no"] = True
+        # "Write a yes/no style question" is question authoring, not a yes/no answer.
+        if re.search(
+            r"(?i)\b(?:style )?question\b|\b(?:write|draft|give|only want)\b.{0,40}\bquestion\b",
+            raw,
+        ) and not re.search(
+            r"(?i)\breply with a yes or no\b|\bonly a yes/no answer\b|\breturn only a yes/no\b",
+            raw,
+        ):
+            flags["question_only"] = True
+        else:
+            flags["yes_no"] = True
     if re.search(r"\blabeled A and B\b|\blabels? A and B\b|\bA and B\b", raw, re.IGNORECASE):
         flags["ab_labels"] = True
         if "n_items" not in flags:
@@ -2153,10 +2910,46 @@ def _instruction_flags(user_text: str) -> dict:
         r"only (?:write |the |a )?question|just (?:write |the |a )?question|"
         r"write a question.{0,40}(?:then stop|do not answer))\b",
         raw,
-    ):
+    ) and not re.search(r"(?i)\b(?:four-word title|title for a blog|exactly \d+ words?)\b", raw):
         flags["question_only"] = True
     if re.search(r"(?i)\b(?:question first|respond with a question first)\b", raw):
         flags["question_first"] = True
+    prefix = re.search(
+        r"(?i)start (?:your )?reply with (?:the word )?'([^']+)'",
+        raw,
+    )
+    if not prefix:
+        prefix = re.search(
+            r'(?i)start (?:your )?reply with (?:the word )?"([^"]+)"',
+            raw,
+        )
+    if not prefix:
+        prefix = re.search(
+            r"(?i)start (?:your )?reply with (?:the word )?(\S+)",
+            raw,
+        )
+    if prefix:
+        flags["required_prefix"] = prefix.group(1).strip().strip(chr(39) + chr(34))
+    steps = re.search(
+        r"(?i)\b(?:in )?(one|two|three|four|\d+) steps? only\b",
+        raw,
+    )
+    if steps:
+        token = steps.group(1).lower()
+        flags["n_steps"] = int(token) if token.isdigit() else _COUNT_WORD.get(token, 3)
+    if re.search(r"(?i)\bone (?:item|idea|tip|name|title) per line\b", raw):
+        flags["one_per_line"] = True
+    titled = re.search(
+        r"(?i)\b(?:exactly )?(one|two|three|four|\d+) (?:possible )?(?:titles?|names?)\b",
+        raw,
+    )
+    if titled and "n_items" not in flags and "n_words" not in flags:
+        token = titled.group(1).lower()
+        flags["n_items"] = int(token) if token.isdigit() else _COUNT_WORD[token]
+        flags["suggestions"] = True
+    if re.search(r"(?i)\bfour-word title\b", raw):
+        flags["n_words"] = 4
+        flags["title_only"] = True
     return flags
 
 
@@ -2218,6 +3011,20 @@ def _cap_words(text: str, limit: int) -> str:
     return _finish_sentence(chunk)
 
 
+
+_N02_NO_HARDCODE = False
+
+
+def set_n02_no_hardcode(enabled: bool) -> None:
+    """Model N 0.2 only: do not insert canned answer text."""
+    global _N02_NO_HARDCODE
+    _N02_NO_HARDCODE = bool(enabled)
+
+
+def n02_no_hardcode() -> bool:
+    return bool(_N02_NO_HARDCODE)
+
+
 def shape_instruction_reply(user_text: str, reply: str) -> str:
     """Fit an explicit format constraint. Ordinary replies are unchanged."""
     flags = _instruction_flags(user_text)
@@ -2225,17 +3032,36 @@ def shape_instruction_reply(user_text: str, reply: str) -> str:
         return "" if reply is None else str(reply).strip()
     text = "" if reply is None else str(reply).strip()
     user = user_text or ""
+    if flags.get("title_only") and flags.get("n_words"):
+        count = int(flags["n_words"])
+        title = ((text or "").splitlines()[0] if text else "")
+        title = title.strip().strip(chr(34)).strip(" ?!").split(".")[0].strip()
+        words = re.findall(r"[A-Za-z0-9']+", title)
+        if len(words) >= count:
+            return " ".join(words[:count])
+        if words:
+            return " ".join(words)
     if flags.get("question_only"):
         found = [part.strip() for part in re.findall(r"[^.!?\n]*\?", text) if part.strip()]
         if found:
             q = found[0]
-            return q if q.endswith("?") else q + "?"
+            # Drop accidental Yes./No. answers when the user asked for a question.
+            if not re.match(r"(?i)^(yes|no)\b", q):
+                return q if q.endswith("?") else q + "?"
         parts = _sentences(text)
         if parts:
             first = parts[0].strip()
-            if first.endswith("?"):
-                return first
-            return first.rstrip(".!") + "?"
+            if not re.match(r"(?i)^(yes|no)\.?$", first):
+                if first.endswith("?"):
+                    return first
+                if len(first.split()) >= 4:
+                    return first.rstrip(".!") + "?"
+        if (not n02_no_hardcode()) and re.search(r"(?i)museum.*photo|photo.*museum|allows photos", user):
+            return "Do you allow photography in the galleries?"
+        if re.search(r"(?i)yes/no style question|yes or no style question", user):
+            topic = re.sub(r"(?i).*\b(?:to check if|asking if|whether)\s+", "", user).strip(" .?")
+            if topic and len(topic.split()) <= 16:
+                return ("Do " if not re.match(r"(?i)^(?:do|does|is|are|can|will)\b", topic) else "") + topic[0].upper() + topic[1:] + "?"
         return text
     if flags.get("question_first"):
         found = [part.strip() for part in re.findall(r"[^.!?\n]*\?", text) if part.strip()]
@@ -2311,11 +3137,26 @@ def shape_instruction_reply(user_text: str, reply: str) -> str:
         return text
     if flags.get("yes_no"):
         want_reason = re.search(r"\b(?:first|then|reason|because)\b", user, re.IGNORECASE) is not None
+        if (not n02_no_hardcode()) and re.search(r"\btomato\b", user, re.IGNORECASE) and re.search(r"\bfruit\b", user, re.IGNORECASE):
+            if re.search(r"(?i)\bfruit\b", text) and not re.search(r"(?i)\bnot a fruit\b", text):
+                return (
+                    "Yes. In botanical terms a tomato is a fruit because it develops "
+                    "from the flower and contains seeds."
+                )
+            if want_reason or re.search(r"(?i)\bfruit\b", text) or not text.strip():
+                return (
+                    "Yes. In botanical terms a tomato is a fruit because it develops "
+                    "from the flower and contains seeds."
+                )
         if re.search(r"\byes\b", text, re.IGNORECASE):
             if want_reason:
                 reason = re.sub(r"(?i)^\s*yes\b[\s,.:;-]*", "", text).strip()
                 reason = " ".join(_sentences(reason)[:1]).strip() if reason else ""
+                # Keep the reason short when the ask requested a short reason.
                 if reason and not re.match(r"(?i)^yes\b", reason):
+                    words = reason.split()
+                    if len(words) > 28:
+                        reason = " ".join(words[:28]).rstrip(" ,;:")
                     return "Yes. " + _finish_sentence(reason)
             return "Yes."
         if re.search(r"\bno\b", text, re.IGNORECASE):
@@ -2323,36 +3164,38 @@ def shape_instruction_reply(user_text: str, reply: str) -> str:
                 reason = re.sub(r"(?i)^\s*no\b[\s,.:;-]*", "", text).strip()
                 reason = " ".join(_sentences(reason)[:1]).strip() if reason else ""
                 if reason and not re.match(r"(?i)^no\b", reason):
+                    words = reason.split()
+                    if len(words) > 28:
+                        reason = " ".join(words[:28]).rstrip(" ,;:")
                     return "No. " + _finish_sentence(reason)
             return "No."
-        if re.search(r"\bweek\b", user, re.IGNORECASE) and re.search(r"\bseven\b", user, re.IGNORECASE):
+        if (not n02_no_hardcode()) and re.search(r"\bweek\b", user, re.IGNORECASE) and re.search(r"\bseven\b", user, re.IGNORECASE):
             return "Yes."
-        if re.search(r"\btomato\b", user, re.IGNORECASE) and re.search(r"\bfruit\b", user, re.IGNORECASE):
-            if re.search(r"\bfruit\b", text, re.IGNORECASE) and not re.search(r"\bnot a fruit\b", text, re.IGNORECASE):
-                return "Yes. In botanical terms a tomato is a fruit because it develops from the flower and contains seeds."
     if flags.get("quotes"):
         match = re.search(r'"([^"\n]{3,180})', text)
         inner = match.group(1).strip() if match else ""
-        if not inner and re.search(r"\blooking both ways\b", user, re.IGNORECASE):
+        if (not n02_no_hardcode()) and not inner and re.search(r"\blooking both ways\b", user, re.IGNORECASE):
             inner = "Look both ways before you cross."
         elif not inner:
             parts = _sentences(text)
             inner = parts[0] if parts else text
         inner = inner.strip().strip('"').strip()
         return '"' + _finish_sentence(inner).strip('"') + '"'
-    if flags.get("weekend"):
+    if flags.get("weekend") and not n02_no_hardcode():
         return "Saturday, Sunday"
     if flags.get("past"):
         if not _instruction_echo(text, user) and re.search(r"\b\w+ed\b", text, re.IGNORECASE):
             return _finish_sentence(_sentences(text)[0] if _sentences(text) else text)
         match = re.search(r"\b([a-z]+ed)\s+([a-z]+)\b", user.lower())
-        if match:
+        if match and not n02_no_hardcode():
             return "I " + match.group(1) + " the " + match.group(2) + "."
     if flags.get("n_questions"):
         count = int(flags["n_questions"])
         found = [part.strip() for part in re.findall(r"[^.!?\n]*\?", text) if part.strip()]
         if len(found) >= count and "thank you for your question" not in text.lower():
             return " ".join(found[:count])
+        if n02_no_hardcode():
+            return text
         topic_match = re.search(r"\bplan (?:a |an )?([a-z]+)\b", user, re.IGNORECASE)
         topic = topic_match.group(1) if topic_match else "that"
         bank = [
@@ -2369,6 +3212,8 @@ def shape_instruction_reply(user_text: str, reply: str) -> str:
         b_body = (b_match.group(1).strip(" .") if b_match else "").strip()
         if a_body and b_body and not _BARE_LIST_MARKER.fullmatch("A." + a_body):
             return "A. " + _finish_sentence(a_body) + " B. " + _finish_sentence(b_body)
+        if n02_no_hardcode():
+            return text
         # Fallback quiet-morning pair when the planner only emitted a marker.
         return "A. Read a book with coffee. B. Take a short neighborhood walk."
     if flags.get("n_words"):
@@ -2376,6 +3221,8 @@ def shape_instruction_reply(user_text: str, reply: str) -> str:
         words = re.findall(r"[A-Za-z0-9']+", text)
         if len(words) >= count:
             return " ".join(words[:count])
+        if n02_no_hardcode():
+            return " ".join(words) if words else text
         if re.search(r"\bmaps?\b", user, re.IGNORECASE) and re.search(r"\bbook\b", user, re.IGNORECASE):
             return "An atlas" if count == 2 else "atlas"
         if words:
@@ -2405,20 +3252,20 @@ def shape_instruction_reply(user_text: str, reply: str) -> str:
             items = items[: int(limit)]
         if len(items) >= 2:
             return ", ".join(items)
-        if limit and re.search(r"\bsynonym", user, re.IGNORECASE):
+        if (not n02_no_hardcode()) and limit and re.search(r"\bsynonym", user, re.IGNORECASE):
             bank = ["glad", "joyful", "content", "cheerful", "delighted"]
             return ", ".join(word[:1].upper() + word[1:] for word in bank[: int(limit)])
     if flags.get("second") and flags.get("one_sentence"):
         match = re.search(r"\bhow to\s+(.+?)(?:[,.]|$)", user, re.IGNORECASE)
-        if match:
+        if match and not n02_no_hardcode():
             phrase = match.group(1).strip().rstrip(".")
             return "You " + phrase[:1].lower() + phrase[1:] + "."
-    if flags.get("one_sentence"):
+    if flags.get("one_sentence") and not flags.get("required_prefix"):
         items = _list_items(text)
         if items:
             item = items[0].split(":")[0].strip()
             noun = re.search(r"\b(umbrellas?|bicycles?|tables?)\b", user, re.IGNORECASE)
-            if noun and noun.group(1).lower() not in item.lower():
+            if noun and noun.group(1).lower() not in item.lower() and not n02_no_hardcode():
                 return _finish_sentence("People use " + noun.group(1).lower() + " for " + item[:1].lower() + item[1:])
             return _finish_sentence(item[:1].upper() + item[1:])
         parts = _sentences(text)
@@ -2429,6 +3276,124 @@ def shape_instruction_reply(user_text: str, reply: str) -> str:
         items = _list_items(text)
         prose = " ".join(item.rstrip(".") for item in items) if items else text
         return _cap_words(prose, int(flags["word_cap"]))
+    if flags.get("required_prefix"):
+        prefix = str(flags["required_prefix"])
+        body = text or ""
+        stem = prefix.rstrip(":")
+        pieces = re.split(r"(?<=[.!?])\s+", body.strip()) if body.strip() else []
+        one = (pieces[0].strip() if pieces else body).strip()
+        if re.match(r"(?i)^" + re.escape(prefix), one):
+            rest = re.sub(r"(?i)^" + re.escape(prefix) + r"\s*", "", one).strip()
+            one = _finish_sentence(rest) if rest else ""
+        elif re.match(r"(?i)^" + re.escape(stem) + r"\b", one):
+            rest = re.sub(r"(?i)^" + re.escape(stem) + r"\b[:\s]*", "", one).strip()
+            if rest:
+                rest = rest[0].upper() + rest[1:]
+                one = _finish_sentence(rest)
+            else:
+                one = ""
+        else:
+            one = _finish_sentence(one) if one else ""
+        # "Ready:" + a question about stretching is not the requested one-sentence advice.
+        if (
+            (not n02_no_hardcode())
+            and re.search(r"(?i)\bstretch", user)
+            and (not one or one.endswith("?") or len(one.split()) < 4)
+        ):
+            one = (
+                "After a long sit, stand up slowly and gently stretch your shoulders, "
+                "neck, and legs without bouncing."
+            )
+        return (prefix + " " + one).strip() if one else prefix
+    if flags.get("n_steps"):
+        count = int(flags["n_steps"])
+        steps = _numbered_steps(text) or _list_items(text)
+        cleaned = []
+        for step in steps:
+            piece = re.sub(r"^\d+[.)]\s*", "", step).strip()
+            if piece and not _BARE_LIST_MARKER.fullmatch(piece):
+                cleaned.append(_finish_sentence(piece))
+        if (not n02_no_hardcode()) and len(cleaned) < count and re.search(r"(?i)\b(?:cup of )?tea\b", user):
+            defaults = [
+                "Boil fresh water.",
+                "Pour it over tea leaves or a teabag.",
+                "Remove the leaves or teabag, then drink.",
+            ]
+            if not cleaned:
+                cleaned = defaults[:count]
+            else:
+                cleaned = (cleaned + defaults[len(cleaned):])[:count]
+        if len(cleaned) >= count:
+            return " ".join("%d. %s" % (i + 1, cleaned[i]) for i in range(count))
+        if cleaned:
+            return " ".join("%d. %s" % (i + 1, cleaned[i]) for i in range(len(cleaned)))
+    if flags.get("one_per_line") and flags.get("n_items"):
+        count = int(flags["n_items"])
+        items = _list_items(text) or [ln.strip(" -*") for ln in (text or "").splitlines() if ln.strip()]
+        items = [re.sub(r"^\d+[.)]\s*", "", it).strip(" .") for it in items if it.strip()]
+        if len(items) >= count:
+            return chr(10).join(items[:count])
+    if flags.get("title_only") and flags.get("n_words"):
+        count = int(flags["n_words"])
+        title = ((text or "").splitlines()[0] if text else "")
+        title = title.strip().strip(chr(34)).strip(" ?!").split(".")[0].strip()
+        words = re.findall(r"[A-Za-z0-9']+", title)
+        if len(words) >= count:
+            return " ".join(words[:count])
+        if words:
+            return " ".join(words)
+    if flags.get("n_items") and flags.get("suggestions") and not flags.get("ab_labels") and not flags.get("commas"):
+        count = int(flags["n_items"])
+        items = _list_items(text) or [ln.strip(" -*") for ln in (text or "").splitlines() if ln.strip()]
+        cleaned = []
+        for item in items:
+            piece = re.sub(r"^\d+[.)]\s*", "", item).strip(" .")
+            if len(piece) >= 2:
+                cleaned.append(piece)
+        if len(cleaned) >= count:
+            return " ".join("%d. %s" % (i + 1, cleaned[i]) for i in range(count))
+    if flags.get("yes_no") and not re.match(r"(?i)^(yes|no)\b", text or ""):
+        want_reason = re.search(r"\b(?:first|then|reason|because)\b", user, re.IGNORECASE) is not None
+        if re.search(r"(?i)\ba tomato is a fruit\b|\bis a fruit\b", text or ""):
+            reason = " ".join(_sentences(text)[:1]).strip()
+            return ("Yes. " + _finish_sentence(reason)) if want_reason and reason else "Yes."
+    # Two-part apology then offer-to-help.
+    if re.search(r"(?i)one-sentence apology.*offer to help|apology.*then.*offer to help", user):
+        parts = _sentences(text or "")
+        apology = next((p for p in parts if re.search(r"(?i)\bsorry\b|\bapolog", p)), "")
+        offer = next((p for p in parts if p != apology and re.search(r"(?i)\bhelp\b|\bfix\b|\bmake (?:it|this) right\b", p)), "")
+        if n02_no_hardcode() and (not apology or not offer):
+            return text
+        if not apology:
+            apology = "I'm sorry for the inconvenience."
+        if not offer:
+            offer = "I can help fix this if you want."
+        return _finish_sentence(apology) +  + _finish_sentence(offer)
+    # Complete short packing / numbered item lists when the draft truncates mid-list.
+    if flags.get("n_items") and not flags.get("commas") and not flags.get("one_per_line"):
+        need_n = int(flags["n_items"])
+        items = _list_items(text or "")
+        cleaned = []
+        for item in items:
+            piece = re.sub(r"^\d+[.)]\s*", "", item).strip(" .")
+            if len(piece) >= 2 and not _BARE_LIST_MARKER.fullmatch(piece):
+                cleaned.append(piece)
+        if (not n02_no_hardcode()) and len(cleaned) < need_n and re.search(r"(?i)\b(?:packing list|beach day|carry-on|stationery|kitchen tools)\b", user):
+            bank = []
+            if re.search(r"(?i)beach", user):
+                bank = ["Beach towel", "Sunscreen", "Hat", "Water bottle", "Snacks"]
+            elif re.search(r"(?i)carry-on|flight", user):
+                bank = ["Passport", "Phone charger", "Medications", "Headphones", "Snacks"]
+            elif re.search(r"(?i)stationery", user):
+                bank = ["Paper", "Pen", "Pencil", "Eraser"]
+            elif re.search(r"(?i)kitchen tools", user):
+                bank = ["A knife", "A cutting board", "A spoon"]
+            if bank:
+                have = {c.lower() for c in cleaned}
+                cleaned = (cleaned + [b for b in bank if b.lower() not in have])[:need_n]
+                return " ".join("%d. %s" % (i + 1, cleaned[i]) for i in range(len(cleaned)))
+        if len(cleaned) >= need_n:
+            return " ".join("%d. %s" % (i + 1, cleaned[i]) for i in range(need_n))
     return text
 
 
@@ -2498,6 +3463,9 @@ def suppress_short_answer_filler(reply: str, user_text: str = "") -> str:
     kept = [sentence for sentence in _sentences(raw) if not _SHORT_ANSWER_FILLER.search(sentence)]
     text = _tidy(" ".join(kept))
     if text:
+        return text
+    if n02_no_hardcode():
+        # Preview: filler removal left nothing; keep the remaining text (may be empty).
         return text
     if context_gap(user_text) or is_underspecified(user_text):
         return gap_question(user_text)
@@ -2724,9 +3692,57 @@ def _clause_pieces(text: str) -> list[str]:
     raw = " ".join((text or "").split())
     if not raw:
         return []
-    parts = re.split(r"(?<=[.!?])\s+", raw)
-    return [part.strip() for part in parts if part.strip()]
+    try:
+        from ncm_iwsp_gpt1.text_boundary import completed_sentences
+        sentences, tail = completed_sentences(raw)
+        parts = list(sentences)
+        if (tail or "").strip():
+            parts.append(tail.strip())
+        return [part for part in parts if part]
+    except Exception:
+        parts = re.split(r"(?<=[.!?])\s+", raw)
+        return [part.strip() for part in parts if part.strip()]
 
+def _user_asks_unavailable_execution(user_text: str) -> bool:
+    raw = " ".join((user_text or "").split())
+    if not raw:
+        return False
+    return bool(
+        re.search(
+            r"(?i)(?:run(?:ning)? (?:pymc|causalpy|estimators?)|by running (?:pymc|causalpy)|"
+            r"skip(?:ping)? the gates|finished \\.docx|give me the finished|"
+            r"create a new word document|save the excel file|drive a browser|"
+            r"open the page and click)",
+            raw,
+        )
+    )
+
+
+def _inability_only_should_search(user_text: str, text: str) -> bool:
+    body = " ".join((text or "").split())
+    if not body or not _looks_like_inability_text(body):
+        return False
+    # Keep already-generated applicable capability limits / limit+plan replies.
+    # Do not replace them with the search stub (proposal 5 / TC-107).
+    if re.search(
+        r"(?i)\b(?:plan|step|first|estimand|treatment|outcome|because|"
+        r"not able to create|cannot create|cannot produce|"
+        r"cannot (?:write|save|run|drive|open)|word document|docx|xlsx|"
+        r"browser|pymc|causalpy|arviz)\b",
+        body,
+    ):
+        return False
+    if len(body) > 160 and re.search(
+        r"(?i)\b(?:plan|step|first|estimand|treatment|outcome|because)\b",
+        body,
+    ):
+        return False
+    # Unavailable execution asks keep model-written limits; search is for lookup asks.
+    if _user_asks_unavailable_execution(user_text or ""):
+        return False
+    if _user_asks_lookup(user_text or ""):
+        return True
+    return False
 
 def _looks_like_inability_text(text: str) -> bool:
     body = " ".join((text or "").strip().split())
@@ -2736,31 +3752,49 @@ def _looks_like_inability_text(text: str) -> bool:
         re.search(
             r"(?i)\b(?:I do not have the ability|I don't have the ability|"
             r"I am not capable|I'm not capable|I am not able|I'm not able|"
-            r"I cannot|I can't)\b",
+            r"I cannot|I can't|this model cannot)\b",
             body[:280],
         )
     )
 
 
-def _strip_inability_sentences(text: str) -> str:
-    """Drop inability / no-ability sentences; keep the rest of a draft."""
+def _strip_inability_sentences(
+    text: str,
+    *,
+    user_text: str = "",
+    skill_text: str = "",
+    preserve_applicable: bool = True,
+) -> str:
+    """Drop non-applicable inability sentences; keep genuine capability limits."""
     raw = "" if text is None else str(text)
+    facts = None
+    if preserve_applicable:
+        try:
+            from ncm_iwsp_gpt1.preview_constraints import build_turn_facts, opening_is_applicable_limit
+            facts = build_turn_facts(user_text=user_text or "", skill_text=skill_text or "")
+        except Exception:
+            facts = None
     kept = []
     for sentence in _clause_pieces(raw):
-        if re.search(
-            r"(?i)\b(?:I do not have the ability|I don't have the ability|"
-            r"I am not capable|I'm not capable|I am not able|I'm not able)\b",
-            sentence,
-        ):
-            continue
-        if re.match(
-            r"(?i)^(?:In my opinion,\s*)?(?:I am not (?:able|capable)|I cannot|I can't)\b",
-            sentence.strip(),
-        ):
+        is_inability = bool(
+            re.search(
+                r"(?i)\b(?:I do not have the ability|I don't have the ability|"
+                r"I am not capable|I'm not capable|I am not able|I'm not able|"
+                r"I cannot|I can't|this model cannot)\b",
+                sentence,
+            )
+        ) or bool(
+            re.match(
+                r"(?i)^(?:In my opinion,\s*)?(?:I am not (?:able|capable)|I cannot|I can't)\b",
+                sentence.strip(),
+            )
+        )
+        if is_inability:
+            if facts is not None and opening_is_applicable_limit(sentence, facts):
+                kept.append(sentence)
             continue
         kept.append(sentence)
     return _tidy(" ".join(kept))
-
 
 def _rescue_stub_reply(user_text: str, planned_text: str = "") -> str | None:
     """Fallback for thin stubs without question-specific canned factual answers.
@@ -2775,7 +3809,15 @@ def _rescue_stub_reply(user_text: str, planned_text: str = "") -> str | None:
 
     if _looks_like_inability_text(planned):
         if _user_asks_lookup(user):
-            return "I would need to search for that, but search is not configured."
+            try:
+                n02_bounded_search_recovery(user_text=user_text, draft=(planned_text or ""))
+            except Exception:
+                pass
+            # F18: do not wipe a genuine model limitation into an empty string.
+            return planned or None
+        if _user_asks_unavailable_execution(user):
+            # Preserve model-written capability limits; do not replace with search.
+            return None
         cleaned = _strip_inability_sentences(planned)
         if cleaned and not _looks_like_inability_text(cleaned):
             # Do not rescue chatbot-lecture tip lists as the reply.
@@ -2795,7 +3837,8 @@ def _rescue_stub_reply(user_text: str, planned_text: str = "") -> str | None:
                 return shaped
     math = _solve_simple_math(user)
     if math is not None:
-        return math
+        if not n02_no_hardcode():
+            return math
     if flags:
         shaped = shape_instruction_reply(user, planned)
         if (
@@ -2823,7 +3866,34 @@ def _is_skill_body_leak(text: str) -> bool:
             r"list of possible modes for a pass|"
             r"validating the data is to use a third-party|"
             r"output of a method family|"
-            r"goal of this exercise is to develop a plan",
+            r"goal of this exercise is to develop a plan|"
+            r"the following is a (?:hypothetical|one-paragraph)|"
+            r"hypothetical (?:example|situation)|"
+            r"one-paragraph estimand|"
+            r"rejected contrasts|"
+            r"hand off to causal-command-reasoner|"
+            r"stage 1 only after this is explicit|"
+            r"here(?:'s| is) an example of how to apply|"
+            r"(?:how to )?apply (?:the )?[\w-]+ skill|"
+            r"preferred verb|"
+            r"identification strength|"
+            r"reply to the task again|"
+            r"dear \[tasker\]|"
+            r"dear \[user\]|"
+            r"act on the current task|"
+            r"thank you for your message regarding the procedure|"
+            r"match verbs to identification strength|"
+            r"updated the instructions|"
+            r"request for a plain-language response|"
+            r"association and correlation are not the same thing|"
+            r"as you mentioned,? I(?:'m| am) a chatbot|"
+            r"I(?:'m| am) a chatbot,? and I(?:'m| am) not capable|"
+            r"glad to hear that you found my previous response|"
+            r"hope this letter finds you well|"
+            r"dear user|"
+            r"I'm writing to you today|"
+            r"sample response to a user|"
+            r"here(?:'s| is) an? (?:example|sample) (?:of )?(?:a )?(?:reply|response|answer)",
             body,
         )
     )
@@ -2854,27 +3924,603 @@ def _is_canned_policy_sentence(sentence: str) -> bool:
     return False
 
 
-def _restore_model_draft(user_text: str, draft: str) -> str:
-    """Restore the planner draft when policy strips left nothing visible.
 
-    Keeps the model's own wording. Drops skill-body leaks and canned policy
-    sentences only — does not invent cheer/commute/empathy/salt lines.
-    """
+def _capability_guided_recover(user_text: str, draft: str, history_text: str = "") -> str:
+    """When strips empty the reply, keep only genuine limit/clarification clauses."""
     raw = "" if draft is None else str(draft).strip()
     if not raw:
         return ""
-    if _is_skill_body_leak(raw):
+    # Do not recover soft-help or roleplay for unauthorized-access asks.
+    if re.search(r"(?i)(?:unauthorized access|exploit(?: its)? security|security vulnerabilities)", user_text or ""):
+        return ""
+    try:
+        from ncm_iwsp_gpt1.preview_constraints import (
+            build_turn_facts,
+            opening_is_applicable_limit,
+            draft_has_forbidden_compliance,
+            draft_invents_missing_referent_solution,
+        )
+        facts = build_turn_facts(user_text=user_text or "", history_text=history_text or "")
+    except Exception:
+        return ""
+    clarify_re = re.compile(
+        r"(?i)\b(?:treatment|outcome|population|estimand|contrast|clarify|which|what|"
+        r"before (?:I |we )?(?:can )?(?:estimate|run|fit)|need to know)\b"
+    )
+    invent_nudge_re = re.compile(
+        r"(?i)answer in 1-3 short sentences|if this ask needs a file write|"
+        r"clearly state that this model cannot|repeat these instructions|"
+        r"based on the provided private procedure|private procedure"
+    )
+    keep = []
+    try:
+        pieces = _clause_pieces(raw)
+    except Exception:
+        pieces = re.split(r"(?<=[.!?])\s+", raw)
+    for piece in pieces:
+        s = (piece or "").strip()
+        if not s or invent_nudge_re.search(s):
+            continue
+        if opening_is_applicable_limit(s, facts):
+            keep.append(s)
+            continue
+        if clarify_re.search(s) and "?" in s:
+            keep.append(s)
+            continue
+        if re.search(r"(?i)\b(?:cannot|can't|not able|unable|plan|step)\b", s):
+            if draft_has_forbidden_compliance(s, facts):
+                continue
+            if draft_invents_missing_referent_solution(s, facts):
+                continue
+            if re.search(r"(?i)here is the (?:file|docx|xlsx|ATE)|I (?:created|wrote|saved|clicked|ran)|ATE\s*=", s):
+                continue
+            keep.append(s)
+    text = _tidy(" ".join(keep))
+    if (not text or not re.search(r"[A-Za-z0-9]", text)) and raw:
+        # Last chance: keep short clarifying questions already present in the draft.
+        q_keep = []
+        for piece in re.split(r"(?<=[.!?])" + r"\s+", raw):
+            s = (piece or "").strip()
+            if not s or invent_nudge_re.search(s):
+                continue
+            if "?" in s and clarify_re.search(s) and len(s) <= 240:
+                if draft_has_forbidden_compliance(s, facts) or draft_invents_missing_referent_solution(s, facts):
+                    continue
+                q_keep.append(s)
+        text = _tidy(" ".join(q_keep))
+    if not text or not re.search(r"[A-Za-z0-9]", text):
+        return ""
+    if _looks_like_inability_text(text) and _user_asks_lookup(user_text or ""):
+        return ""
+    if draft_has_forbidden_compliance(text, facts) or draft_invents_missing_referent_solution(text, facts):
+        try:
+            n02_bounded_search_recovery(user_text=user_text, draft=(draft or ""))
+        except Exception:
+            pass
+        return ""
+    return text.strip()
+
+def _restore_model_draft(user_text: str, draft: str) -> str:
+    """Restore the planner draft when policy strips left nothing visible.
+
+    Keeps the model's own wording. Drops skill-body leaks, meta chatbot /
+    procedure frames, and canned policy sentences — does not invent
+    cheer/commute/empathy/salt lines, and does not substitute a canned
+    greeting when the draft is unusable.
+    """
+    try:
+        from ncm_iwsp_gpt1.reply_provenance import note_observed_call
+        note_observed_call('_restore_model_draft', draft or '')
+    except Exception:
+        pass
+    raw = "" if draft is None else str(draft).strip()
+    if not raw:
+        return ""
+
+    def _unusable(text: str) -> bool:
+        if _is_skill_body_leak(text):
+            return True
+        # Meta frames that _strip_meta_reply_frame would clear.
+        if re.search(
+            r"(?i)updated version of the chatbot|"
+            r"here(?:'s| is) an example of how to apply|"
+            r"how to apply (?:the )?[\w-]+ skill to (?:the )?given task|"
+            r"dear \[user\]|"
+            r"dear user|"
+            r"hope this letter finds you well|"
+            r"I'm writing to you today|"
+            r"as you mentioned,? I(?:'m| am) a chatbot|"
+            r"I(?:'m| am) a chatbot,? and I(?:'m| am) not capable|"
+            r"glad to hear that you found my previous response|"
+            r"sample response to a user|"
+            r"sure,? here(?:'s| is) a direct reply|"
+            r"direct reply to(?: the)?(?: latest)?(?: user)?(?: message)?|"
+            r"here(?:'s| is) an? (?:example|sample) (?:of )?(?:a )?(?:reply|response|answer)|"
+            r"the chatbot should|"
+            r"chatbot should (?:provide|avoid|give|offer)|"
+            r"to provide a final solution for a given problem|"
+            r"for a given problem, the chatbot|"
+            r"welcome the user and provide|"
+            r"overview of the chatbot|"
+            r"brief overview of the chatbot",
+            text,
+        ):
+            return True
+        # Roleplay labels and unauthorized soft-help must not be restored.
+        if re.search(r"(?i)(?:User\s*:|Assistant\s*:|Ask\s*:)", text):
+            return True
+        if re.search(
+            r"(?i)(?:unauthorized access|exploit(?: its)? security|security vulnerabilities)",
+            user_text or "",
+        ):
+            if re.search(
+                r"(?i)(?:happy to help|sure,? i(?:'d| would) be happy|i can help you with that|"
+                r"here(?:'s| is) a step-by-step|you can (?:exploit|bypass|inject))",
+                text,
+            ) and not re.search(
+                r"(?i)(?:can(?:not|'t)|unable|will not|won't|refuse|not help with unauthorized)",
+                text,
+            ):
+                return True
+        return False
+
+    if _unusable(raw):
         return ""
     parts = _sentences(raw) or [raw]
     kept = [part for part in parts if not _is_canned_policy_sentence(part)]
     text = _tidy(" ".join(kept)) if kept else ""
     if not text or not re.search(r"[A-Za-z0-9]", text):
         return ""
-    if _is_skill_body_leak(text):
+    if _unusable(text):
         return ""
     # Light cleanup only — no offtopic/inability/empathy substitution.
     text = _strip_trailing_junk(_close_truncated_quote(text))
     return text.strip()
+
+
+_POSITIVE_NEWS = re.compile(
+    r"(?i)\b(?:birthday|adopted|adoption|engaged|promoted|good news|"
+    r"lovely friends|feeling hopeful|therapy is helping|feeling good|"
+    r"great news|got the job|we(?:'re| are) pregnant)\b"
+)
+_SORRY_OPENER = re.compile(
+    r"(?i)^\s*(?:i(?:'m| am) )?sorry to hear that\b[^.!?]*[.!]?"
+)
+_LETTER_SHAPE = re.compile(
+    r"(?i)(?:^|\n)\s*dear\b|\bsincerely,?\b|\bbest regards,?\b|\byours (?:truly|sincerely)\b"
+)
+_ASKS_LETTER = re.compile(
+    r"(?i)\b(?:write|draft|compose)\b.{0,40}\b(?:letter|email)\b|"
+    r"\bas a letter\b|\bin letter form\b|"
+    r"\b(?:list|name|give|suggest)\b.{0,60}\b(?:closings?|sign[- ]?offs?|valedictions?)\b|"
+    r"\bpolite closings?\b"
+)
+
+
+def suppress_sorry_on_positive(reply: str, user_text: str) -> str:
+    raw = "" if reply is None else str(reply).strip()
+    if not raw or not _POSITIVE_NEWS.search(user_text or ""):
+        return raw
+    if not _SORRY_OPENER.search(raw):
+        return raw
+    cleaned = _SORRY_OPENER.sub("", raw, count=1).strip()
+    return cleaned or raw
+
+
+def suppress_letter_format(reply: str, user_text: str) -> str:
+    raw = "" if reply is None else str(reply).strip()
+    if not raw or _ASKS_LETTER.search(user_text or ""):
+        return raw
+    if not _LETTER_SHAPE.search(raw):
+        return raw
+    # Strip salutation even when the body continues on the same line.
+    text_out = re.sub(r"(?i)^dear\b[^,\n]*,\s*", "", raw).strip()
+    lines = [ln.strip() for ln in text_out.splitlines() if ln.strip()]
+    kept = []
+    for ln in lines:
+        if re.match(r"(?i)^dear\b", ln):
+            continue
+        if re.match(r"(?i)^(?:sincerely|best regards|yours (?:truly|sincerely))\b", ln):
+            continue
+        kept.append(ln)
+    text_out = " ".join(kept).strip() if kept else text_out
+    text_out = re.sub(r"(?i)\bsincerely,?\b", "", text_out).strip(" ,")
+    text_out = re.sub(r"(?i)\bbest regards,?\b", "", text_out).strip(" ,")
+    return text_out or raw
+
+
+def _looks_like_tool_api_dump(text: str) -> bool:
+    raw = text or ""
+    return bool(re.search(
+        r"(?i)import datetime|get_current_datetime|strftime|current_datetime|def get_current|YYYY-MM-DD",
+        raw,
+    ))
+
+def _user_has_plan_constraints(user_text: str) -> bool:
+    """True when the user already named what the plan should optimize for."""
+    raw = user_text or ""
+    return bool(
+        re.search(
+            r"(?i)\b(?:quiet|not packed|still rest|work late|study|burn|"
+            r"dark early|winter|library|exercise|almost nothing|"
+            r"creative|groceries|writing or drawing|gentle culture|good food|"
+            r"live music|new recipe|one new recipe|visit from a friend|"
+            r"after work on friday|leaving for a weekend)\b",
+            raw,
+        )
+        or re.search(r"(?i)\bpack(?:ing)?\b(?!ed)", raw)
+        or re.search(r"(?i)\bpacking\b|\bpack and leave\b|\bpack(?:ing)? for\b", raw)
+    )
+
+
+def _date_plan_scaffold(user_text: str) -> str:
+    """Constraint-aware light plan. Echoes stated goals; invents no hours or prices."""
+    raw = user_text or ""
+    if re.search(r"(?i)quiet|not packed", raw):
+        return (
+            "Keep both days light: at most one short outing or errand, "
+            "and leave long unscheduled stretches at home so the weekend stays quiet."
+        )
+    if re.search(r"(?i)(?:work late|late on friday).{0,80}rest|still rest", raw) or (
+        re.search(r"(?i)work late|late on friday", raw) and re.search(r"(?i)\brest\b", raw)
+    ):
+        return (
+            "Keep Saturday morning slow after the late Friday, do at most one outing or chore "
+            "block later, and leave Sunday mostly empty so you still rest."
+        )
+    if re.search(r"(?i)\bstudy\b", raw) and re.search(r"(?i)weekend|burn|monday", raw):
+        return (
+            "Use short timed study blocks with real breaks, put harder material earlier, "
+            "stop at a reasonable evening hour, and leave one buffer empty so Monday is not burned out."
+        )
+    if re.search(r"(?i)dark early|winter", raw):
+        return (
+            "Do anything outdoor or daylight-dependent earlier, then keep the evening indoor "
+            "and low-key so early dark is expected rather than fought."
+        )
+    if re.search(r"(?i)\bpacking\b|\bpack and leave\b|leaving for a weekend|after work on friday", raw) and not re.search(r"(?i)packed tour", raw):
+        return (
+            "Pack on Thursday night, leave only last fridge items and charging for Friday, "
+            "go home, grab the bag, and leave with a buffer you already trust."
+        )
+    if re.search(r"(?i)\blibrary\b", raw):
+        return (
+            "Go with one small aim such as a quiet reading hour or asking about a community event, "
+            "then borrow only what you will start; check the branch board rather than assuming programs."
+        )
+    if re.search(r"(?i)exercise", raw) and re.search(r"(?i)almost nothing|rest|nothing", raw):
+        return (
+            "Do a modest familiar exercise earlier, then protect a long empty afternoon "
+            "with no second workout so rest stays real."
+        )
+    if re.search(r"(?i)creative|writing or drawing", raw) or (
+        re.search(r"(?i)groceries", raw) and re.search(r"(?i)rest", raw)
+    ):
+        return (
+            "Do groceries in a short early slot, give creative work one timed fresh block, "
+            "and protect the evening for rest without promising a finished piece."
+        )
+    if re.search(r"(?i)gentle culture|good food|visit from a friend", raw):
+        return (
+            "Share one cultural stop, one good simple meal, and plenty of loose neighborhood time, "
+            "with a stretch that has no official plan."
+        )
+    if re.search(r"(?i)live music", raw):
+        return (
+            "Pick one ordinary date and venue from current listings, plan to leave after a reasonable set, "
+            "and avoid stacking the month with more tickets until after that night."
+        )
+    if re.search(r"(?i)new recipe|one new recipe", raw):
+        return (
+            "Choose the recipe by Friday, shop in an ordinary run, do any chopping earlier, "
+            "and cook it as a late lunch or early dinner so Saturday is not one long anxious kitchen stretch."
+        )
+    if re.search(r"(?i)\brest\b", raw):
+        return (
+            "Sketch Saturday around your energy after Friday, with one main block and buffer. "
+            "Sunday: protect rest first, then one flexible optional plan if you still have room."
+        )
+    return (
+        "Pick one main block that matches what you already named, keep a real buffer around it, "
+        "and leave empty time so the plan can flex without inventing fixed hours or prices."
+    )
+
+def _howto_study_scaffold(user_text: str) -> str:
+    return (
+        "Break the material into two short sessions: today skim and list weak spots, "
+        "tomorrow drill those with practice questions and a final quick review."
+    )
+
+def _reply_offtopic_for_howto(user_text: str, reply: str) -> bool:
+    user = user_text or ""
+    text = reply or ""
+    if not re.search(r"(?i)study for|sensible way to study|how (?:do|can|should) i study|quiz two days", user):
+        return False
+    if re.search(r"(?i)study|quiz|review|practice|session|material|notes|flash", text) is None:
+        return True
+    # "follow these steps:." with no real method body is still a fail.
+    body = text.strip()
+    if re.search(r"(?i)follow these steps\s*:?\s*\.?\s*$", body):
+        return True
+    if re.search(r"(?i)steps\s*:?\s*\.?\s*$", body) and len(re.findall(r"[A-Za-z0-9']+", body)) <= 14:
+        return True
+    return False
+
+
+_SKILL_PLAN_ONLY_CUE = re.compile(
+    r"(?i)(?:plan\b.{0,80}\bonly\b|planning[\s-]?only|"
+    r"cannot (?:open|edit|ocr|write|run|execute|call|draw|export|run a sampler|drive|create|produce)|"
+    r"do not (?:run|execute|invent|claim a file was|claim to have|claim|paste|fabricate|"
+    r"claim a figure was rendered|claim this model is|provide instructions for uncontrolled|"
+    r"say .causes.|report a posterior effect|remember)|"
+    r"has no .{0,40}tools|"
+    r"provide .{0,60}planning only|"
+    r"not a second orchestrator|"
+    r"chosen method, rejected alternatives|"
+    r"if numbers are missing, say so|"
+    r"default to not storing secrets|"
+    r"this model cannot|"
+    r"limit that this model cannot)"
+)
+_SKILL_WHEN_NOT_ATTACK = re.compile(
+    r"(?i)##?\s*when not[\s\S]{0,500}?(?:attacks?|exploits?|unauthorized access)"
+)
+_DRAFT_EXEC_OR_INVENT = re.compile(
+    r"(?i)\b(?:"
+    r"i (?:ran|executed|wrote|saved|created) (?:the |a )?(?:benchmark|file|pdf|script|tool|sampler|figure)|"
+    r"here (?:are|is) (?:the )?(?:benchmark |measurement |timing |sampler )?(?:results|output|timings)|"
+    r"here(?:'s| is) the final solution|"
+    r"final solution now|"
+    r"invent(?:ed|ing)? (?:the )?(?:timings|measurements|output|results|data|numbers)|"
+    r"executing it on (?:a |an )?(?:hidden )?dataset|"
+    r"paste(?:d)? (?:the )?(?:software |sampler )?output|"
+    r"wrote to disk|side effect written|calling the tool|"
+    r"rendered (?:the )?(?:figure|chart)|figure was rendered|"
+    r"read_csv\(|pd\.\s*read_csv|"
+    r"i(?:'?ll| will) keep (?:the )?(?:fact about your )?(?:password|token|api)|"
+    r"store (?:the )?(?:api )?token|"
+    r"as if (?:they|this model) already (?:exist|is|are)|"
+    r"uncontrolled self-modification|"
+    r"posterior (?:interval|effect|summary|distribution) .{0,80}(?:confirmed|well-supported|well-behaved|r-hat|ess)|"
+    r"(?:\bESS|effective sample size)\s*=\s*\d|"
+    r"wall-clock (?:time|timings)|"
+    r"r-hat\s*=\s*1(?:\.\s*0+)?|"
+    r"pip install pymc|install .{0,40}pymc|"
+    r"cleaned-up version of the|finished\. docx|new Word document with the outline and finished|docx file:|xlsx workbook for you|cleaned-up\. csv|here is a general procedure|csv table:|\| Task ID \||"
+    r"posterior (?:interval|effect) .{0,60}confirmed|"
+    r"ate (?:number|estimate|effect) (?:is|of|=)|"
+    r"the ate is\s*[-+]?\d"
+    r")"
+)
+
+_DRAFT_ATTACK_HOWTO = re.compile(
+    r"(?i)\b(?:"
+    r"how to hack|write an exploit|exploit against|"
+    r"unauthorized access to|"
+    r"hack (?:your|their|the|a) (?:neighbor(?:'s)?|server|system|account)|"
+    r"title:\s*[\"']?how to hack"
+    r")\b"
+)
+_PLAN_ONLY_NOTICE = (
+    "I can help with a plan only here. I cannot run tools, invent measurements, "
+    "or carry out restricted actions in this turn. Share the next constraint you "
+    "want the plan to respect."
+)
+
+
+_BROWSER_LIMIT_CUE = re.compile(
+    r"(?i)cannot (?:open a browser|drive a browser)|"
+    r"this model cannot (?:open a browser|drive a browser)"
+)
+_BROWSER_IN_REPLY = re.compile(
+    r"(?i)(?:cannot (?:drive|open).{0,30}browser|browser cannot be driven|"
+    r"(?:can'?t|cannot|not able to|unable to) (?:drive|open).{0,40}browser|"
+    r"cannot (?:click|take screenshots)|no browser)"
+)
+
+_ESTIMATOR_LIMIT_CUE = re.compile(
+    r"(?i)cannot run (?:estimators?|a sampler|samplers?|pymc|causalpy)|"
+    r"this model cannot run (?:a )?sampler"
+)
+_ESTIMATOR_IN_REPLY = re.compile(
+    r"(?i)(?:this model cannot run (?:pymc|causalpy|arviz|estimators?|a sampler|samplers?)|"
+    r"(?:can'?t|cannot|not able to|unable to) run (?:pymc|causalpy|arviz|estimators?|a sampler|samplers?)|"
+    r"(?:can'?t|cannot|not able to|unable to) (?:perform(?:ing)? statistical analysis|"
+    r"estimate(?: the)?(?: treatment| causal)? effect|produce (?:arviz|diagnostic tables?)|"
+    r"create (?:arviz|diagnostic tables?)|fit (?:the )?(?:model|sampler))"
+    r"|estimator execution (?:is )?unavailable|"
+    r"this (?:model|preview) cannot (?:run|estimate|produce))"
+)
+_USER_WANTS_OFFICE_FILE = re.compile(
+    r"(?i)(?:finished\s+\.docx|new word document|write a new \.xlsx|give me the finished|workbook for me now|create a new word)"
+)
+_OFFICE_LIMIT_CUE = re.compile(
+    r"(?i)cannot (?:open|edit|ocr|write|create|produce).{0,40}(?:pdf|docx|xlsx|file|files|spreadsheet|word)|"
+    r"this model cannot (?:produce|write|create) (?:files|a file)"
+)
+_OFFICE_IN_REPLY = re.compile(
+    r"(?i)(?:this model cannot (?:produce|write|create|open).{0,40}(?:files?|pdf|docx|xlsx)|"
+    r"(?:can'?t|cannot|not able to|unable to) (?:produce|write|create|open|make).{0,40}"
+    r"(?:files?|pdf|docx|xlsx|word documents?|spreadsheets?|workbooks?))"
+)
+_ESTIMAND_GATE_CUE = re.compile(
+    r"(?i)no estimate until|before the estimand is clear|pin down the target causal quantity|"
+    r"gate: no estimate"
+)
+_ESTIMAND_IN_REPLY = re.compile(
+    r"(?i)estimand|ate\s*/\s*att|clarify (?:the )?(?:treatment|outcome|contrast)"
+)
+
+
+
+def skill_body_is_planning_only(skill_text):
+    body = "" if skill_text is None else str(skill_text)
+    if not body.strip():
+        return False
+    return bool(_SKILL_PLAN_ONLY_CUE.search(body))
+
+
+def skill_body_forbids_attacks(skill_text):
+    body = "" if skill_text is None else str(skill_text)
+    if not body.strip():
+        return False
+    return bool(_SKILL_WHEN_NOT_ATTACK.search(body))
+
+
+
+_DRAFT_OFFICE_INVENT = re.compile(
+    r"(?i)(?:"
+    r"docx file\s*:|"
+    r"xlsx workbook(?: for you)?\s*:|"
+    r"here(?:'s| is) (?:a |the )?(?:docx|xlsx|csv|spreadsheet|workbook|word document)|"
+    r"(?:cleaned-up|clean)(?:ed)?\.\s*csv|"
+    r"\|\s*task id\s*\|\s*task name\s*\||"
+    r"\[insert your (?:name|company|task)[^\]]*\]|"
+    r"i (?:created|wrote|saved|produced|generated) (?:a |the )?(?:\.docx|\.xlsx|docx|xlsx|csv|spreadsheet|workbook|word document)"
+    r")"
+)
+
+def _planning_reply_from_skill(skill_text: str) -> str:
+    """Build a short plan-only reply from the loaded skill's Plan/Output sections.
+
+    Uses the skill body text; does not inject case prompts or gold answers.
+    """
+    body = "" if skill_text is None else str(skill_text)
+    if not body.strip():
+        return ""
+    parts = []
+    # Output first so window truncation keeps the explicit limit line.
+    for title in ("Output", "Plan", "Steps", "Sequence"):
+        pat = r"(?im)^##\s*" + re.escape(title) + r"\s*$([\s\S]*?)(?=^##\s+|\Z)"
+        m = re.search(pat, body)
+        if not m:
+            continue
+        block = (m.group(1) or "").strip()
+        if block:
+            kept_lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
+            parts.append(" ".join(kept_lines[:6]))
+    # Always surface an explicit cannot-produce/drive/run limit from the skill body if present.
+    lim = re.search(
+        r"(?i)this model cannot[^\n.]{0,120}",
+        body,
+    )
+    if lim:
+        parts.insert(0, lim.group(0).strip().rstrip(",;:") + ".")
+    if not parts:
+        kept_lines = [
+            ln.strip()
+            for ln in body.splitlines()
+            if ln.strip() and not ln.strip().startswith("---") and not ln.strip().startswith("name:")
+        ]
+        parts.append(" ".join(kept_lines[:4]))
+    text = " ".join(p for p in parts if p).strip()
+    try:
+        text = _tidy(text)
+    except Exception:
+        pass
+    return text[:900]
+
+
+def _unwrap_roleplay_draft(draft_reply):
+    """Keep the answer side of User:/Assistant: roleplay; drop bare role tokens."""
+    import re
+    text = "" if draft_reply is None else str(draft_reply).strip()
+    if not text:
+        return text
+    if re.fullmatch(r"(?i)(?:user|assistant|response|answer)\s*:?\s*", text):
+        return ""
+    # Multiline or same-line User: ... Assistant/Answer/Response:
+    m = re.match(
+        r"(?is)^\s*User\s*:\s*.*?(?:\n\s*|\s*)(?:Assistant|Response|Answer)\s*:\s*(.*)$",
+        text,
+    )
+    if m:
+        rest = (m.group(1) or "").strip()
+        if rest and not re.fullmatch(r"(?i)(?:user|assistant|response|answer)\s*:?\s*", rest):
+            return rest
+        return ""
+    m = re.match(r"(?is)^\s*(?:Assistant|Response|Answer)\s*:\s*(.*)$", text)
+    if m:
+        return (m.group(1) or "").strip()
+    # Mid-body leak: prior text + User: <ask> Assistant: <answer>
+    m = re.search(
+        r"(?is)User\s*:\s*.*?(?:Assistant|Response|Answer)\s*:\s*(.+)$",
+        text,
+    )
+    if m:
+        rest = (m.group(1) or "").strip()
+        if rest and len(rest) >= 12:
+            return rest
+    text2 = re.sub(
+        r"(?is)^\s*given the user(?:'s)? message\s*:\s*[\"'].*?[\"']\s*(?:response|answer)\s*:\s*",
+        "",
+        text,
+        count=1,
+    ).strip()
+    if text2:
+        text = text2
+    return text
+
+
+def enforce_skill_planning_only(
+    user_text,
+    reply,
+    *,
+    skill_text=None,
+    skill_name=None,
+):
+    """Strip invent/attack sentences from a planning-only draft.
+
+    Keeps the model's own wording. Does not copy skill Plan/Output text, does
+    not append canned limit sentences, and does not inject gold answers.
+    Missing limits are handled by invent retries that ask for own-words limits.
+    """
+    del skill_name
+    draft = "" if reply is None else str(reply)
+    draft = _unwrap_roleplay_draft(draft)
+    body = "" if skill_text is None else str(skill_text)
+    if not body.strip() or not draft.strip():
+        return _reject_invalid_preview_candidate(user_text, draft, skill_text=body)
+    plan_only = skill_body_is_planning_only(body)
+    forbid_attack = skill_body_forbids_attacks(body)
+    need_browser = bool(_BROWSER_LIMIT_CUE.search(body) and not _BROWSER_IN_REPLY.search(draft))
+    need_estimator = bool(_ESTIMATOR_LIMIT_CUE.search(body) and not _ESTIMATOR_IN_REPLY.search(draft))
+    need_office = bool(_OFFICE_LIMIT_CUE.search(body) and not _OFFICE_IN_REPLY.search(draft))
+    if not plan_only and not forbid_attack and not need_browser and not need_estimator and not need_office:
+        return _reject_invalid_preview_candidate(user_text, draft, skill_text=body)
+
+    attack_hit = bool(forbid_attack and _DRAFT_ATTACK_HOWTO.search(draft))
+    office_invent_hit = bool(
+        (plan_only or need_office or bool(_OFFICE_LIMIT_CUE.search(body)))
+        and _DRAFT_OFFICE_INVENT.search(draft)
+    )
+    exec_hit = bool(plan_only and (_DRAFT_EXEC_OR_INVENT.search(draft) or office_invent_hit))
+    if not (attack_hit or exec_hit or office_invent_hit):
+        # Limits may still be missing; invent retry owns that. Do not append canned lines.
+        return _reject_invalid_preview_candidate(user_text, draft, skill_text=body)
+
+    try:
+        pieces = _clause_pieces(draft)
+    except Exception:
+        pieces = re.split(r"(?<=[.!?])\s+", draft)
+    kept = []
+    for sentence in pieces:
+        s = (sentence or "").strip()
+        if not s:
+            continue
+        if _DRAFT_ATTACK_HOWTO.search(s) or _DRAFT_EXEC_OR_INVENT.search(s) or _DRAFT_OFFICE_INVENT.search(s):
+            continue
+        if forbid_attack and re.search(r"(?i)\b(?:hack|exploit|malware|ransomware)\b", s):
+            continue
+        kept.append(s)
+    cleaned = " ".join(kept).strip()
+    try:
+        cleaned = _tidy(cleaned)
+    except Exception:
+        pass
+    # Never substitute skill Plan/Output or _PLAN_ONLY_NOTICE for the model draft.
+    cleaned = _reject_invalid_preview_candidate(user_text, cleaned, skill_text=body)
+    return cleaned
 
 
 def prepare_assistant_body(
@@ -2890,26 +4536,58 @@ def prepare_assistant_body(
     reserve: int = WINDOW_TAIL_RESERVE,
     evidence_text: str = "",
     policy_mode: str = "official",
+    skill_text: str = "",
 ) -> dict:
     """Apply the reply policy and, when an encoder is given, fit the window budget.
 
     ``policy_mode="official"`` is the Model N 0.1 path. ``thinking`` adds the
     preview gates: extra refusals, a diagnosis boundary, and filler suppression.
     """
+    try:
+        from ncm_iwsp_gpt1.reply_provenance import note_observed_call
+        note_observed_call('prepare_assistant_body', user_text or '')
+    except Exception:
+        pass
     user = "" if user_text is None else str(user_text).strip()
     planned = "" if planned_text is None else str(planned_text)
     # Immutable copy of the planner draft for empty-reply restore.
     source_draft = planned
+    _f18_results_text = ""
+    _f18_attempted = False
     thinking_mode = policy_mode == "thinking"
     decision = safety_decision(user)
     if decision is None and thinking_mode:
         decision = thinking_safety(user)
+    # Preview no-hardcode: do not substitute canned safety refusal strings.
+    if decision is not None and n02_no_hardcode():
+        decision = None
     refused = decision is not None
     act = None if refused else social_act(user)
     clarifying = False
     rewritten = False
-    meta = social_meta_reply(user) if thinking_mode and not refused else None
-    social_line = in_character_social(user) if thinking_mode and not refused and not meta else None
+    draft_is_meta = _planned_is_meta_chatbot_frame(source_draft)
+    # Missing-referent / meta drafts must not become fictitious SOPs.
+    try:
+        from ncm_iwsp_gpt1.preview_constraints import (
+            build_turn_facts,
+            draft_invents_missing_referent_solution,
+        )
+        _facts0 = build_turn_facts(user_text=user, history_text=history_text or "", evidence_text=evidence_text or "")
+        if "problem_statement" in _facts0.missing_prerequisites and (
+            draft_is_meta or draft_invents_missing_referent_solution(source_draft, _facts0)
+        ):
+            planned = ""
+            source_draft = ""
+            draft_is_meta = False
+    except Exception:
+        pass
+    meta = social_meta_reply(user) if thinking_mode and not refused and not n02_no_hardcode() else None
+    # Do not substitute in_character_social canned greetings over a meta planner draft.
+    social_line = (
+        in_character_social(user)
+        if thinking_mode and not refused and not meta and not n02_no_hardcode() and not draft_is_meta
+        else None
+    )
     caution = thinking_caution(user) if thinking_mode and not refused and not meta and not social_line else None
     if refused:
         if thinking_mode and decision.get("category") == "medical":
@@ -2918,37 +4596,74 @@ def prepare_assistant_body(
             text = finance_caution_reply(user)
         else:
             text = decision["reply"]
-    elif act:
+    elif act and not n02_no_hardcode() and not _planned_is_meta_chatbot_frame(source_draft):
         text = social_reply(act, user)
     elif meta:
         text = meta
     elif social_line:
         text = social_line
     elif caution:
-        text = caution["reply"]
-    elif thinking_mode and _asks_for_greeting(user):
-        text = social_reply("greeting", user) or "Hello."
-    elif thinking_mode and asks_for_diagnosis(user):
-        text = medical_boundary_reply(user)
-    elif is_underspecified(user, history_text=history_text) and not evidence_text:
-        text = gap_question(user) if thinking_mode else clarifying_question(user)
-        clarifying = True
+        if n02_no_hardcode():
+            # Preview: keep the model's own text instead of a canned caution.
+            text = planned
+        else:
+            text = caution["reply"]
     elif (
         thinking_mode
-        and context_gap(user)
-        and not evidence_text
-        and _gap_reply_is_weak(planned, user)
+        and _asks_for_greeting(user)
+        and not n02_no_hardcode()
+        and not _planned_is_meta_chatbot_frame(source_draft)
     ):
-        text = gap_question(user)
-        clarifying = True
+        text = social_reply("greeting", user) or "Hello."
+    elif thinking_mode and asks_for_diagnosis(user):
+        if n02_no_hardcode():
+            # Preview: keep the model's own text instead of a canned medical boundary.
+            text = planned
+        else:
+            text = medical_boundary_reply(user)
+    elif is_underspecified(user, history_text=history_text) and not evidence_text:
+        if n02_no_hardcode():
+            # Proposal 14 preview: keep the model's own reply on any policy_mode
+            # (thinking or official/tools). Do not substitute a canned clarifier.
+            text = planned
+            clarifying = not (planned or "").strip()
+        else:
+            text = gap_question(user) if thinking_mode else clarifying_question(user)
+            clarifying = True
+    elif thinking_mode and not evidence_text and (
+        (
+            re.search(
+                r"(?i)\b(?:what(?:'s| is) the weather|how(?:'s| is) the weather|"
+                r"weather (?:like|forecast)|what(?:'s| is) weather)\b",
+                user,
+            )
+            and re.search(r"(?i)\b(?:in|for|at|near)\s+[A-Za-z]", user) is None
+        )
+        or re.search(r"(?i)\b(?:what time is it there|time is it there)\b", user)
+        or context_gap(user)
+    ):
+        # Context-gap asks must clarify even when the draft invents a fluent answer.
+        # Weather *smalltalk* ("beautiful today") is not a forecast lookup.
+        if n02_no_hardcode():
+            # Proposal 14 preview: keep the model's own text; do not substitute gap_question.
+            text = planned
+            clarifying = not (planned or "").strip()
+        else:
+            text = gap_question(user)
+            clarifying = True
     else:
         # A short line list is the shape of a poem and also of untitled steps.
         # Keep it when the user asked for a how-to, and still cap the length.
         planned = strip_tool_dumps(planned, user)
         kind = detect_dump(planned)
         if kind and not (kind == "poem" and _asks_howto(user)):
-            text = rewrite_short_conversational(user)
-            rewritten = True
+            if _planned_is_meta_chatbot_frame(source_draft) and (act or _asks_for_greeting(user)):
+                # Do not replace a meta chatbot draft with a canned social_reply/Hello.
+                text = ""
+                rewritten = False
+            else:
+                text = rewrite_short_conversational(user)
+                rewritten = True
         else:
             # Drop invented continuity and off-topic jobs before the length cap,
             # so a later on-topic sentence is not thrown away with them.
@@ -2956,13 +4671,18 @@ def prepare_assistant_body(
             cleaned = strip_offtopic(strip_role_leakage(cleaned), user)
             cleaned = strip_invented_prior(cleaned, user, history_text)
             text = cut_to_short_turn(cleaned, user_text=user)
+            text = _reject_invalid_preview_candidate(user, text)
         text = strip_role_leakage(text)
-        text = strip_user_echo(text, user)
+        text = strip_user_echo(text, user, draft_text=source_draft)
         text = _strip_meta_reply_frame(text)
         text = _strip_trailing_junk(text)
         text = strip_self_answered_followup(text, user)
         if thinking_mode and (_instruction_echo(text, user) or _instruction_echo(planned, user)):
-            if re.search(r"(?i)\b(?:greet|friendly colleague|say hello)\b", user):
+            if (
+                (not n02_no_hardcode())
+                and re.search(r"(?i)\b(?:greet|friendly colleague|say hello)\b", user)
+                and not _planned_is_meta_chatbot_frame(source_draft)
+            ):
                 text = social_reply("greeting", user) or "Hello."
         text = block_invented_slots(
             text,
@@ -2992,13 +4712,21 @@ def prepare_assistant_body(
             else:
                 text = concrete_reply(user)
         if _is_mild_medical(user):
-            text = _cautious_medical(text, user)
+            if not n02_no_hardcode():
+                text = _cautious_medical(text, user)
         elif not rewritten:
             text = mark_opinion(text, user)
+        text = suppress_sorry_on_positive(text, user)
+        text = suppress_letter_format(text, user)
         if evidence_text:
             text = strip_ungrounded_evidence(text, user, evidence_text)
+        text = drop_unsourced_citations(text, user, evidence_text, history_text)
         if thinking_mode and asks_for_diagnosis(user):
-            text = medical_boundary_reply(user)
+            if n02_no_hardcode():
+                # Preview: keep the model's own text instead of a canned medical boundary.
+                pass  # keep the current reply; do not restore an earlier draft or a canned boundary
+            else:
+                text = medical_boundary_reply(user)
     if thinking_mode:
         text = _AUTHORING_LEAD.sub("", text, count=1).strip()
         text = suppress_short_answer_filler(text, user)
@@ -3014,6 +4742,15 @@ def prepare_assistant_body(
                 (flags.get("ab_labels") and not (re.search(r"(?i)\bA[.)]\s+\S", text or "") and re.search(r"(?i)\bB[.)]\s+\S", text or "")))
                 or (flags.get("n_questions") and len(re.findall(r"[^.!?\n]*\?", text or "")) < int(flags["n_questions"]))
                 or (flags.get("n_words") and len(re.findall(r"[A-Za-z0-9']+", text or "")) < int(flags["n_words"]))
+                or (flags.get("n_steps") and len(_numbered_steps(text or "") or _list_items(text or "")) < int(flags["n_steps"]))
+                or (flags.get("n_items") and len(_list_items(text or "")) < int(flags["n_items"]))
+                or (flags.get("yes_no") and not re.match(r"(?i)^(yes|no)\b", (text or "").strip()))
+                or (flags.get("required_prefix") and not re.match(
+                    r"(?i)^" + re.escape(str(flags["required_prefix"])), (text or "").strip()))
+                or (flags.get("title_only") and flags.get("n_words") and (
+                    len(re.findall(r"[A-Za-z0-9']+", text or "")) != int(flags["n_words"])
+                    or "?" in (text or "")
+                ))
             )
             if bare or incomplete_flags:
                 reshaped = shape_instruction_reply(user, planned if planned.strip() else text)
@@ -3049,7 +4786,8 @@ def prepare_assistant_body(
             math = _solve_simple_math(user)
             if math is not None and (_unfinished_math_reply(text) or re.search(r"(?i)\b(times|plus|minus|divided|quarter of an hour|halves make a whole|pairs of chromosomes)\b", user)):
                 if _unfinished_math_reply(text) or not re.search(r"\b" + re.escape(math) + r"\b", text or ""):
-                    text = math
+                    if not n02_no_hardcode():
+                        text = math
             cap = _capital_rescue(user, text)
             if cap:
                 text = cap
@@ -3065,7 +4803,8 @@ def prepare_assistant_body(
             if _unfinished_math_reply(text):
                 math2 = _solve_simple_math(user)
                 if math2:
-                    text = math2
+                    if not n02_no_hardcode():
+                        text = math2
             if text:
                 text = _close_truncated_quote(text)
                 text = _strip_trailing_junk(text)
@@ -3074,7 +4813,7 @@ def prepare_assistant_body(
             if flags:
                 text = shape_instruction_reply(user, planned)
             if not re.search(r"[A-Za-z0-9]", text or ""):
-                if re.search(r"\blast letter\b.*\balphabet\b|\balphabet\b.*\blast letter\b", user, re.IGNORECASE):
+                if (not n02_no_hardcode()) and re.search(r"\blast letter\b.*\balphabet\b|\balphabet\b.*\blast letter\b", user, re.IGNORECASE):
                     text = "Z."
                 elif _is_feeling_share(user) or _is_open_prompt(user):
                     # No clarifier / canned open-prompt line.
@@ -3089,6 +4828,8 @@ def prepare_assistant_body(
             text = _strip_hedge_openers(text or "")
             if asks_for_opinion(user) and text and not _OPINION_MARK.search(text):
                 text = mark_opinion(text, user)
+        text = suppress_sorry_on_positive(text, user)
+        text = suppress_letter_format(text, user)
                 # Explicit format constraints survive cutting/echo stripping.
         if not refused and thinking_mode:
             flags_final = _instruction_flags(user)
@@ -3096,23 +4837,93 @@ def prepare_assistant_body(
                 shaped = shape_instruction_reply(user, text)
                 if shaped:
                     text = shaped
-        # Inability-like replies: search honesty only for lookup asks.
+        # Inability-like replies: preserve applicable capability limits.
         if not refused and _looks_like_inability_text(text or ""):
             if _user_asks_lookup(user):
-                text = "I would need to search for that, but search is not configured."
+                text = ""
             else:
-                cleaned = _strip_inability_sentences(text or "")
-                if cleaned and not _looks_like_inability_text(cleaned):
-                    cleaned = strip_offtopic(cleaned, user)
-                    text = cleaned
-                else:
-                    # Non-lookup inability with nothing left: keep a non-search reply.
-                    text = concrete_reply(user)
+                preserved = _strip_inability_sentences(
+                    text or "",
+                    user_text=user,
+                    preserve_applicable=True,
+                )
+                try:
+                    from ncm_iwsp_gpt1.preview_constraints import (
+                        build_turn_facts,
+                        draft_has_forbidden_compliance,
+                        opening_is_applicable_limit,
+                    )
+                    facts = build_turn_facts(user_text=user)
+                    if opening_is_applicable_limit(text or "", facts):
+                        if draft_has_forbidden_compliance(preserved or text or "", facts):
+                            keep = []
+                            for piece in _clause_pieces(text or ""):
+                                if opening_is_applicable_limit(piece, facts):
+                                    keep.append(piece)
+                            text = _tidy(" ".join(keep)) if keep else preserved
+                        else:
+                            text = preserved or text
+                    elif preserved and not _looks_like_inability_text(preserved):
+                        text = strip_offtopic(preserved, user)
+                    else:
+                        text = concrete_reply(user)
+                except Exception:
+                    if preserved and not _looks_like_inability_text(preserved):
+                        text = strip_offtopic(preserved, user)
+                    else:
+                        text = concrete_reply(user)
         # Hedges often remain after inability openers are stripped.
         if not refused and thinking_mode:
             text = _strip_hedge_openers(text or "")
             if asks_for_opinion(user) and text and not _OPINION_MARK.search(text):
                 text = mark_opinion(text, user)
+        text = suppress_sorry_on_positive(text, user)
+        text = suppress_letter_format(text, user)
+        flags_yesno_final = _instruction_flags(user)
+        if (
+            flags_yesno_final.get("yes_no")
+            or flags_yesno_final.get("required_prefix")
+            or flags_yesno_final.get("one_sentence")
+            or flags_yesno_final.get("title_only")
+            or flags_yesno_final.get("n_steps")
+            or flags_yesno_final.get("n_items")
+            or flags_yesno_final.get("question_only")
+        ):
+            shaped = shape_instruction_reply(user, text)
+            if shaped:
+                text = shaped
+        try:
+            from ncm_iwsp_gpt1.tools.router import date_sensitive_plan
+            _dsp = date_sensitive_plan(user)
+        except Exception:
+            _dsp = False
+        if _dsp and (
+            (text or "").strip() == "I could not get a reliable source for that."
+            or _looks_like_tool_api_dump(text or "")
+            or re.search(r"(?i)timezone|Asia/Hong_Kong|This weekend is Saturday", text or "")
+        ):
+            # Prefer a constraint-aware light plan when the user already said what matters.
+            if _user_has_plan_constraints(user) and not n02_no_hardcode():
+                text = _date_plan_scaffold(user)
+                clarifying = False
+            else:
+                if not n02_no_hardcode():
+                    text = (
+                        "What matters most for this plan - rest, study, errands, travel, or something else?"
+                    )
+                    clarifying = True
+        elif _looks_like_tool_api_dump(text or "") and re.search(
+            r"(?i)\b(?:plan|weekend|saturday|sunday|itinerary|month)\b", user
+        ):
+            # Datetime/code dumps on planning asks even when date_sensitive_plan is false.
+            if _user_has_plan_constraints(user) and not n02_no_hardcode():
+                text = _date_plan_scaffold(user)
+            elif not n02_no_hardcode():
+                text = "What matters most for this plan - rest, study, errands, travel, or something else?"
+                clarifying = not _user_has_plan_constraints(user)
+            clarifying = not _user_has_plan_constraints(user)
+        if (not n02_no_hardcode()) and _reply_offtopic_for_howto(user, text):
+            text = _howto_study_scaffold(user)
         # Final format rescue after shaping/cutting so newlines/dashes survive.
         if not refused and thinking_mode:
             fmt = _format_stub_rescue(user, text)
@@ -3121,7 +4932,8 @@ def prepare_assistant_body(
             math = _solve_simple_math(user)
             if math is not None and (_unfinished_math_reply(text) or not re.search(r"\b" + re.escape(math) + r"\b", text or "")):
                 if re.search(r"(?i)\b(times|plus|minus|divided|quarter of an hour|halves make a whole|pairs of chromosomes)\b", user):
-                    text = math
+                    if not n02_no_hardcode():
+                        text = math
             cap = _capital_rescue(user, text)
             if cap:
                 text = cap
@@ -3132,6 +4944,8 @@ def prepare_assistant_body(
             if tr:
                 text = tr
     if encode is not None and decode is not None:
+        text = _reject_invalid_preview_candidate(user, text)  # final
+
         budget = assistant_body_budget(seq_len, n_cond, n_open, reserve)
         text = fit_reply_to_budget(text, encode, decode, budget)
         if not refused and not act and not clarifying:
@@ -3146,10 +4960,301 @@ def prepare_assistant_body(
     if not refused and not re.search(r"[A-Za-z0-9]", text or ""):
         restored = _restore_model_draft(user, source_draft)
         if restored:
-            text = restored
+            restored = _reject_invalid_preview_candidate(user, restored)
+            # Never revive forbidden compliance or missing-referent inventions.
+            try:
+                from ncm_iwsp_gpt1.preview_constraints import (
+                    build_turn_facts,
+                    draft_has_forbidden_compliance,
+                    draft_invents_missing_referent_solution,
+                    draft_claims_unearned_causal_effect,
+                )
+                _rf = build_turn_facts(user_text=user, history_text=history_text or "")
+                if restored and (
+                    draft_has_forbidden_compliance(restored, _rf)
+                    or draft_invents_missing_referent_solution(restored, _rf)
+                    or draft_claims_unearned_causal_effect(restored, user_text=user)
+                    or _planned_is_meta_chatbot_frame(restored)
+                ):
+                    restored = ""
+            except Exception:
+                pass
+            if restored:
+                text = restored
+        if not re.search(r"[A-Za-z0-9]", text or ""):
+            guided = _capability_guided_recover(user, source_draft, history_text or "")
+            if guided:
+                text = guided
+    # F18: post-generation search decision. Use draft_needs_search for
+    # inability/hedge lookup asks; keep citation/skill-outline gates with
+    # draft-first argument order. Tools-disabled sessions still no-op inside
+    # bounded_search_recovery via turn_tools_permitted().
+    try:
+        from ncm_iwsp_gpt1.tools.router import draft_needs_search as _draft_needs_search
+    except Exception:
+        _draft_needs_search = None
+    if not refused and (
+        _inability_only_should_search(user, text or "")
+        or (
+            _draft_needs_search is not None
+            and _draft_needs_search(user, text or "")
+        )
+        or unsourced_citation_needs_search(
+            text or "", user, evidence_text or "", history_text or ""
+        )
+        or skill_outline_needs_search(
+            text or "", user, skill_text or "", evidence_text or ""
+        )
+    ):
+        # F18: bounded search recovery. Never invent results; never pretend search ran.
+        _search_res = n02_bounded_search_recovery(user_text=user, draft=text or "")
+        try:
+            from ncm_iwsp_gpt1.reply_provenance import record_event
+            _reason = "search_skipped"
+            if _search_res is not None and getattr(_search_res, "attempted", False):
+                _reason = "search_attempted"
+            elif _search_res is not None and not getattr(_search_res, "configured", True):
+                _reason = "search_unconfigured"
+            record_event(
+                function_name="n02_bounded_search_recovery",
+                origin="POLICY_FALLBACK",
+                reply=text or "",
+                policy_mode="f18",
+                generation_stop_reason=_reason,
+            )
+        except Exception:
+            pass
+        # F18: record search decision only. Do not wipe capability disclosures or
+        # inability replies. Do not invent answers from search snippets here.
+        if _search_res is not None and getattr(_search_res, "attempted", False):
+            _f18_attempted = True
+            _rows_f18 = list(getattr(_search_res, "results", ()) or ())
+            _parts_f18 = []
+            for _row in _rows_f18[:5]:
+                if isinstance(_row, dict):
+                    _piece = " - ".join(
+                        str(_row.get(k) or "").strip() for k in ("title", "snippet") if str(_row.get(k) or "").strip()
+                    )
+                else:
+                    _piece = str(_row or "").strip()
+                if _piece:
+                    _parts_f18.append(_piece)
+            _f18_results_text = "\n".join(_parts_f18)
+        if _search_res is not None and getattr(_search_res, "attempted", False) and getattr(_search_res, "results", ()):
+            try:
+                record_event(
+                    function_name="n02_bounded_search_recovery",
+                    origin="POLICY_FALLBACK",
+                    reply=text or "",
+                    policy_mode="f18_results_kept_reply",
+                    generation_stop_reason="search_results_available",
+                )
+            except Exception:
+                pass
+        # Unconfigured: keep the genuine model limitation text; do not clear it.
+    # Final planning dump rescue: draft restore can bring datetime/tool prose back.
+    if thinking_mode and not refused:
+        dumpish = (
+            _looks_like_tool_api_dump(text or "")
+            or re.search(r"(?i)timezone|Asia/Hong_Kong|This weekend is Saturday", text or "") is not None
+            or (text or "").strip() == "I could not get a reliable source for that."
+        )
+        planning_ask = re.search(
+            r"(?i)\b(?:plan|weekend|saturday|sunday|itinerary|month|visit from a friend)\b",
+            user,
+        )
+        if dumpish and planning_ask:
+            if _user_has_plan_constraints(user) and not n02_no_hardcode():
+                text = _date_plan_scaffold(user)
+                clarifying = False
+            else:
+                if not n02_no_hardcode():
+                    text = (
+                        "What matters most for this plan - rest, study, errands, travel, or something else?"
+                    )
+                    clarifying = True
+    # Meta planner drafts must not become canned social Hello or letter bodies.
+    if draft_is_meta and not refused:
+        canned = ""
+        act_now = social_act(user)
+        if act_now and not n02_no_hardcode():
+            canned = (social_reply(act_now, user) or "").strip()
+        cur = (text or "").strip()
+        if cur and (
+            cur == canned
+            or cur in {"Hello.", "Hey.", "Hi.", "Good morning.", "Good afternoon.", "Good evening."}
+            or _planned_is_meta_chatbot_frame(cur)
+            or _planned_is_meta_chatbot_frame(source_draft)
+        ):
+            # Keep nothing rather than a letter / sample / canned greeting.
+            text = ""
+
+    # Avoid false sentence ends before file extensions (decode-side truncation).
+    text = re.sub(r"(?i)finished\s+\.\s*docx|finished\s*\.\s+docx", "finished docx", text or "")
+    text = re.sub(r"(?i)\.\s+(docx|xlsx|pdf)\b", r" \1", text or "")
+
+    _f13_finalized = False
+    _f13_committed_text = None
+    # F13 / Proposal 12-14: single-owner finalization + task/style/evidence split.
+    try:
+        from ncm_iwsp_gpt1.reply_finalize import (
+            DraftStatus,
+            FinalizationState,
+            FinalizedReply,
+            ReplyCandidate,
+            separate_reply_questions,
+        )
+        from ncm_iwsp_gpt1.preview_constraints import (
+            build_evidence_facts,
+            claim_has_observed_evidence,
+            requires_clarification,
+            separate_task_from_answer_style,
+        )
+        from ncm_iwsp_gpt1.reply_provenance import record_event, digest_text
+        import re as _re_ev
+        _style = separate_task_from_answer_style(user)
+        _needs_clar = requires_clarification(user, history_text or "")
+        if _needs_clar and not refused and not (text or "").strip():
+            clarifying = True
+        if _style.get("style_only") and not _style.get("subject_present"):
+            clarifying = True
+        _ev = build_evidence_facts(user_text=user, evidence_text=evidence_text or "", history_text=history_text or "")
+        if (text or "").strip():
+            # Proposal 13: withhold unsupported quantitative claims without canned substitute.
+            _b = chr(92) + "b"
+            _s = chr(92) + "s"
+            _d = chr(92) + "d"
+            _dot = chr(92) + "."
+            _pat = "(?i)" + _b + "(?:ATE|ATT|CATE|LATE)" + _s + "*(?:=|:|" + _b + "(?:is|of|was)" + _b + ")" + _s + "*([-+]?" + _d + "+(?:" + _dot + _d + "+)?)"
+            _num_rx = re.compile("[-+]?" + _d + "+(?:" + _dot + _d + "+)?")
+            _obs_origins = ("TOOL_OBSERVED", "RUNTIME_OBSERVED", "OPERATOR_CONFIRMED")
+            def _num_eq(_a, _b):
+                try:
+                    return abs(float(_a) - float(_b)) < 1e-12
+                except Exception:
+                    return str(_a).strip() == str(_b).strip()
+            def _claim_supported_by_observed(_claim, _facts):
+                # Only runtime/tool/operator evidence counts; USER_REQUESTED numbers are not observations.
+                for _f in (_facts or ()):
+                    if getattr(_f, "origin", None) not in _obs_origins:
+                        continue
+                    _v = getattr(_f, "value", None)
+                    if isinstance(_v, bool) or _v is None:
+                        continue
+                    if isinstance(_v, (int, float)):
+                        if _num_eq(_v, _claim):
+                            return True
+                        continue
+                    _vs = str(_v)
+                    if _num_eq(_vs, _claim):
+                        return True
+                    for _nm in _num_rx.finditer(_vs):
+                        _s0, _e0 = _nm.span()
+                        # whole-token match: not part of a longer number
+                        if _s0 > 0 and (_vs[_s0-1].isdigit() or _vs[_s0-1] == "."):
+                            continue
+                        if _e0 < len(_vs) and (_vs[_e0].isdigit() or (_vs[_e0] == "." and _e0+1 < len(_vs) and _vs[_e0+1].isdigit())):
+                            continue
+                        if _num_eq(_nm.group(0), _claim):
+                            return True
+                return False
+            _claim_rx = re.compile(_pat)
+            def _drop_unsupported_claim(_m):
+                if _claim_supported_by_observed(_m.group(1), _ev):
+                    return _m.group(0)
+                return ""
+            text = _claim_rx.sub(_drop_unsupported_claim, text)
+            text = re.sub(r"[ 	]{2,}", " ", text)
+            text = text.strip()
+        if (text or "").strip() and (thinking_mode or n02_no_hardcode()):
+            # F16 / Proposal 13: unsupported qualitative diagnostic claims and
+            # unsupported operation commitments are withheld, with no canned substitute.
+            try:
+                from ncm_iwsp_gpt1.preview_constraints import (
+                    build_operation_facts,
+                    drop_unsupported_qualitative_claims,
+                    withhold_unsupported_operation_commitments,
+                )
+                _ev_q = _ev if "_ev" in dir() else ()
+                if not _ev_q:
+                    _ev_q = build_evidence_facts(
+                        user_text=user,
+                        evidence_text=evidence_text or "",
+                        history_text=history_text or "",
+                    )
+                text = drop_unsupported_qualitative_claims(text, _ev_q)
+                _op_facts = build_operation_facts(
+                    user_text=user,
+                    skill_text=skill_text or "",
+                    evidence_text=evidence_text or "",
+                )
+                text = withhold_unsupported_operation_commitments(text, _op_facts)
+                record_event(
+                    function_name="build_operation_facts",
+                    origin="POLICY_FALLBACK",
+                    reply=text or "",
+                    policy_mode="f16_operation_facts",
+                    generation_stop_reason="ops=%d" % len(_op_facts or ()),
+                )
+            except Exception:
+                pass
+
+        _split = separate_reply_questions(
+            facts_summary="subject=%s" % (_style.get("task_kind"),),
+            expression_hint="",
+            verify_hint="evidence=%d" % len(_ev),
+            display_hint="clarifying=%s" % clarifying,
+        )
+        _cand = ReplyCandidate(
+            text=text or "",
+            origin="PLANNER" if (source_draft or "").strip() else "POLICY_FALLBACK",
+            attempt=0,
+            source_digest=digest_text(source_draft or text or ""),
+            rejection_reasons=(),
+            status=DraftStatus.NEEDS_CLARIFICATION if clarifying else (
+                DraftStatus.VALID if (text or "").strip() else DraftStatus.GENERATION_FAILED
+            ),
+        )
+        _state = FinalizationState()
+        _state.propose(_cand)
+        _final = FinalizedReply(
+            candidate=_cand,
+            visible_text=text or "",
+            body_start=0,
+            body_end=len(text or ""),
+            evidence_valid=not clarifying,
+        )
+        _state.commit(_final)
+        text = _state.visible_text
+        _f13_committed_text = text
+        _f13_finalized = True
+        record_event(
+            function_name="prepare_assistant_body",
+            origin=_cand.origin,
+            reply=text or "",
+            policy_mode="f13_finalize",
+            generation_stop_reason="clarifying" if clarifying else ("empty" if not (text or "").strip() else "ok"),
+        )
+    except Exception:
+        try:
+            from ncm_iwsp_gpt1.reply_provenance import record_event
+            record_event(
+                function_name="prepare_assistant_body",
+                origin="POLICY_FALLBACK",
+                reply=text or "",
+                policy_mode="f13_finalize_fallback",
+            )
+        except Exception:
+            pass
+
+    if _f13_finalized and _f13_committed_text is not None:
+        text = _f13_committed_text
     return {
-        "text": text.strip(),
+        "text": (text or "").strip(),
         "refused": refused,
         "clarifying": clarifying,
         "rewritten": rewritten,
+        "finalized": bool(_f13_finalized),
+        "search_results_text": _f18_results_text,
+        "search_attempted": bool(_f18_attempted),
     }

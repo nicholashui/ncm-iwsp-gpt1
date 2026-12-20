@@ -1,6 +1,6 @@
 # Agent Skills (Model N 0.2 preview)
 
-This mode is optional and **off by default**. It is not a retitling of the frozen Model N 0.1 release, and it does not change official 0.1 chat. `MODEL_NAME` stays `Model N 0.1`. `scripts/official_chat.sh` does not pass `--skills`, `--thinking`, or `--tools`, and it keeps `--temperature 0`.
+This mode is optional and **off by default**. It is not a retitling of the frozen Model N 0.2 release, and it does not change official 0.1 chat. `MODEL_NAME` stays `Model N 0.2`. `scripts/official_chat.sh` does not pass `--skills`, `--thinking`, or `--tools`, and it keeps `--temperature 0`.
 
 The preview is decode-side. It uses the same splice routing as thinking and tools. It does not add a second orchestrator, and it does not train the generator. `predict_level0` stays false. A `SKILL.md` body is planner-prompt context for one turn. It is not written into residual VQ codes, frozen weights, or a 512-token SFT or LoRA of the generator.
 

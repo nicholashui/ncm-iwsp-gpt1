@@ -1,6 +1,6 @@
 # Long-term memory (Model N 0.2 preview)
 
-This mode is optional and **off by default**. It is not a retitling of the frozen Model N 0.1 release. `MODEL_NAME` stays `Model N 0.1`. `scripts/official_chat.sh` does not enable memory.
+This mode is optional and **off by default**. It is not a retitling of the frozen Model N 0.1 release. `MODEL_NAME` stays `Model N 0.2`. `scripts/official_chat.sh` does not enable memory.
 
 The store sits outside the frozen generator. One turn is still prefix-head, frozen `generate` (`predict_level0` stays false), VQ decode of one 512-token window, a decode-side splice, then `slice_reply`. Memory does not write entries, traces, or tool results into residual VQ codes. It is not Infini-attention and it does not depend on an Infini checkpoint or an OpenWebText run.
 

@@ -2,7 +2,7 @@
 
 This directory holds **exactly 300** Tester SIT cases for
 [nicholashui/ncm-iwsp-gpt1](https://github.com/nicholashui/ncm-iwsp-gpt1)
-`main` (checked against `bbe2a6c`, which includes official Model N 0.1 chat
+`main` (checked against `bbe2a6c`, which includes official Model N 0.2 chat
 and default-off Model N 0.2 previews, plus later-merged interpretability work
 that is **out of scope** for this pack).
 
@@ -60,14 +60,14 @@ English and are consistent within each file.
 
 | Flag / path | Default | Wrapper that enables it |
 | --- | --- | --- |
-| Official chat | On: this is the Model N 0.1 path | `scripts/official_chat.sh` |
+| Official chat | On: this is the Model N 0.2 path | `scripts/official_chat.sh` |
 | `--thinking` | **Off** | `scripts/thinking_chat.sh` |
 | `--tools` | **Off** | `scripts/tool_chat.sh` |
 | `--skills` | **Off** | `scripts/skill_chat.sh` |
 | `--rsi` | **Off** | `scripts/rsi_chat.sh` (inference only; no propose/select) |
 | `--memory` | **Off** | `scripts/memory_chat.sh` (requires `--memory-dir` or `NCM_MEMORY_DIR`) |
 | `--infini-attention` | **Off** | `scripts/infini_chat.sh` (inference only; no Kaggle training) |
-| `MODEL_NAME` | `Model N 0.1` | Does not change when a preview flag is on |
+| `MODEL_NAME` | `Model N 0.2` | Does not change when a preview flag is on |
 | Official sampling | temperature 0, top-k 0, top-p 1, seed 0, `--dialogue` | Official wrapper always |
 | `predict_level0` | false | All of these chat paths |
 

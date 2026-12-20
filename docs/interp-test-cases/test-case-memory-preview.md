@@ -6,8 +6,8 @@ Cases in this file: **8**
 External fact/dialogue/document store. Not Infini-attention and not a fifth tool.
 
 These cases review **Model N 0.2 preview paths** on NCM-iWSP-GPT1.
-Official readable chat remains **Model N 0.1**. `MODEL_NAME` in
-`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.1"` and `__version__` is
+Official readable chat remains **Model N 0.2**. `MODEL_NAME` in
+`ncm_iwsp_gpt1/__init__.py` stays `"Model N 0.2"` and `__version__` is
 `"0.1.0"`. `scripts/official_chat.sh` stays temperature 0, `--dialogue`,
 `--top-k 0`, `--top-p 1`, `--seed 0`, and does not enable thinking,
 tools, skills, memory, RSI, or Infini-attention.
@@ -34,7 +34,7 @@ Read `docs/memory.md` and `scripts/memory_chat.sh` / `scripts/official_chat.sh`.
 Search official_chat.sh for `--memory`. Read the helper.
 
 - **Expected result:**
-Official script does not enable memory and stays temperature 0. The helper is `exec official_chat.sh --memory "$@"`. `MODEL_NAME` stays Model N 0.1.
+Official script does not enable memory and stays temperature 0. The helper is `exec official_chat.sh --memory "$@"`. `MODEL_NAME` stays Model N 0.2.
 
 - **Pass / fail criterion:**
 Fail if official_chat.sh starts passing `--memory`.

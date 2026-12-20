@@ -35,7 +35,7 @@ Package for **NCM iWSP GPT1 Tester**. Prepared for Nicholas Hui.
 | `test-case-skills-preview.md` | Model N 0.2 skills preview (default off) | 10 | `TC-SKILL-*` |
 | `test-case-memory-preview.md` | Model N 0.2 long-term memory preview (default off) | 8 | `TC-MEM-*` |
 | `test-case-rsi-preview.md` | Model N 0.2 harness RSI preview (default off) | 8 | `TC-RSI-*` |
-| `test-case-official-vs-preview-paths.md` | Official Model N 0.1 path vs N 0.2 previews | 12 | `TC-OFFICIAL-*` |
+| `test-case-official-vs-preview-paths.md` | Official Model N 0.2 path vs N 0.2 previews | 12 | `TC-OFFICIAL-*` |
 | `test-case-interp-constraints.md` | Negative constraints for interp and official artifacts | 8 | `TC-CONSTR-*` |
 | **Total** |  | **300** |  |
 
@@ -52,7 +52,7 @@ cd /workspace/ncm-n02-multilevel-interp   # or a clone of ncm-iwsp-gpt1 at main 
 
 Then walk the markdown cases. Many are reviewable from source/YAML/scripts without a GPU.
 Do **not** modify `scripts/official_chat.sh`, frozen `tokenizer.pt`, `packed_windows`, splice7/8/9/10,
-Model N 0.1, or `ncm-gpt1`. Do not fold Infini-attention or remaining OpenWebText experiment weights
+Model N 0.2, or `ncm-gpt1`. Do not fold Infini-attention or remaining OpenWebText experiment weights
 into official N 0.2. Do not use official N 0.1 / splice10 as the default interp target.
 
 ## Cases that cannot be fully graded without a converted iWSP checkpoint

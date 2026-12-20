@@ -122,7 +122,91 @@ def refuse_banned_label(label: str) -> None:
         )
 
 
+_SKILL_FILE_NAME = "skill.md"
+_SKILL_FRONTMATTER = None
+_SKILL_BODY_CACHE: dict = {}
+
+
+def _skill_library_roots() -> list:
+    """Skill libraries shipped with this checkout: official and test fixtures."""
+    repo = Path(__file__).resolve().parent.parent
+    return [repo / "skills", repo / "tests" / "fixtures" / "skills"]
+
+
+def _installed_skill_bodies() -> list:
+    bodies = []
+    for root in _skill_library_roots():
+        if not root.is_dir():
+            continue
+        for path in sorted(root.glob("*/SKILL.md")):
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            parts = text.split("---", 2)
+            body = parts[2].strip() if len(parts) >= 3 else ""
+            if len(body) >= 40:
+                bodies.append((path.parent.name, body))
+    return bodies
+
+
+def refuse_skill_training_path(path) -> None:
+    """Refuse a SKILL.md file, or a file inside a skill library, as training data."""
+    target = Path(str(path))
+    parts = [part.lower() for part in target.parts]
+    in_library = False
+    try:
+        resolved = target.resolve()
+        for root in _skill_library_roots():
+            if root.is_dir() and (resolved == root.resolve() or root.resolve() in resolved.parents):
+                in_library = True
+    except OSError:
+        pass
+    if target.name.lower() == _SKILL_FILE_NAME or in_library or ("skills" in parts and target.suffix.lower() == ".md"):
+        raise ValueError(
+            f"refusing {target.name}: skill files are planner context only and must not be "
+            "packed into the 512-token generator training data (SFT/LoRA)"
+        )
+
+
+def refuse_skill_training_text(text) -> None:
+    """Refuse text that is a SKILL.md document or contains an installed skill body."""
+    import re
+
+    value = str(text or "")
+    if not value.strip():
+        return
+    stripped = value.lstrip()
+    if stripped.startswith("---") and re.search(r"(?m)^name:\s*\S+", stripped) and re.search(
+        r"(?m)^(description|triggers):", stripped
+    ):
+        raise ValueError(
+            "refusing training text: it is a SKILL.md document. Skill text is planner context only "
+            "and must not be packed into the 512-token generator training data (SFT/LoRA)"
+        )
+    for name, body in _installed_skill_bodies():
+        if body in value:
+            raise ValueError(
+                f"refusing training text: it contains the body of skill {name!r}. Skill text is planner "
+                "context only and must not be packed into the 512-token generator training data (SFT/LoRA)"
+            )
+
+
+def _refuse_skill_in_record(record) -> None:
+    if isinstance(record, str):
+        refuse_skill_training_text(record)
+        return
+    if isinstance(record, dict):
+        for value in record.values():
+            _refuse_skill_in_record(value)
+        return
+    if isinstance(record, (list, tuple)):
+        for value in record:
+            _refuse_skill_in_record(value)
+
+
 def _refuse_corpus_name(path: Path) -> None:
+    refuse_skill_training_path(path)
     refuse_banned_label(Path(path).name)
     # A parent directory can carry a banned fragment even when the file name
     # itself does not. Check the whole path string as well.
@@ -150,6 +234,7 @@ def iter_jsonl_texts(path: str | Path):
                 raise ValueError(f"{path}:{line_no} must be a JSON object")
             text = obj.get("text", obj.get("content", ""))
             if isinstance(text, str) and text.strip():
+                refuse_skill_training_text(text)
                 yield text
 
 
@@ -219,6 +304,7 @@ def iter_table_files(path: str | Path):
         except Exception:
             continue
         for text in texts:
+            refuse_skill_training_text(text)
             found += 1
             yield text
     if found == 0:

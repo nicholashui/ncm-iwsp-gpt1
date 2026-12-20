@@ -53,15 +53,12 @@ def attach_memory_splice(
     reader_backend="planner",
     thinking=False,
     tools=False,
-    skills=False,
-    skills_dir=None,
-    rsi=False,
-    rsi_harness_path=None,
+    selection_planner=None,
 ):
-    """Outer hook used when ``--memory`` is on.
+    """Outer hook used when --memory is on.
 
-    Thinking, tools, skills, and RSI can run inside this hook. They are not
-    replaced by memory when their flags are on.
+    Thinking and tools can be passed in. Skills and RSI stay on the session
+    so this signature does not take rsi or skills_dir.
     """
     from ncm_iwsp_gpt1.chat_lmsplice import _history_text, marker_token_ids
     from ncm_iwsp_gpt1.dialogue import (
@@ -69,7 +66,7 @@ def attach_memory_splice(
         DEFAULT_SYSTEM_MARKER,
         DEFAULT_USER_MARKER,
     )
-    from ncm_iwsp_gpt1.reply_policy import WINDOW_TAIL_RESERVE
+    from ncm_iwsp_gpt1.reply_policy import WINDOW_TAIL_RESERVE, set_n02_no_hardcode
     from ncm_iwsp_gpt1.splice_lm import (
         official_assistant_open_ids,
         official_nonpad_span,
@@ -80,6 +77,12 @@ def attach_memory_splice(
     from ncm_iwsp_gpt1.tool_loop import UnconfiguredFetchBackend, UnconfiguredSearchBackend, load_fixture_backends
 
     store = MemoryStore(memory_dir, clock=clock)
+    skills = bool(getattr(session, "memory_skills_enabled", False))
+    skills_dir = getattr(session, "memory_skills_dir", None)
+    rsi = bool(getattr(session, "memory_rsi_enabled", False))
+    rsi_harness_path = getattr(session, "memory_rsi_harness_path", None)
+    planner._n02_restore_full_user = bool(getattr(session, "allow_finetune_dialogue_preview", False))
+    set_n02_no_hardcode(planner._n02_restore_full_user)
     original_decode = session._decode_ids
     original_reply = session.reply
     pad_id = int(session.pretok.pad_token_id)
@@ -98,6 +101,16 @@ def attach_memory_splice(
     if fixture_path:
         search_backend, fetch_backend = load_fixture_backends(fixture_path)
     session.memory_session_id = "session"
+    # Catalog skill selection must use a pristine TinyLlama. attach_infini_planner
+    # load_state_dict-overwrites the full base weights from the Infini checkpoint,
+    # which changes first-token logits and collapses selection into
+    # answer-check-then-search. Skill-conditioned answer generation also uses the
+    # pristine planner: the Infini-overwritten weights ignore loaded SKILL.md.
+    # Non-skill turns still use the Infini planner for long-context attention.
+    selection_planner_ref = selection_planner if selection_planner is not None else planner
+    selection_planner_ref._n02_restore_full_user = bool(
+        getattr(session, "allow_finetune_dialogue_preview", False)
+    )
     session.memory_turn = 0
     rsi_harness = None
     if rsi:
@@ -218,12 +231,62 @@ def attach_memory_splice(
         decoded = original_decode(level0, prefix)
         seq_len = int(decoded.shape[-1]) if hasattr(decoded, "shape") else len(decoded)
         extra = {}
-        if outcome.visible is not None and str(outcome.visible).strip():
+        use_composer = bool(getattr(outcome, "use_composer", True))
+        delegated_planner = bool(getattr(outcome, "delegated_to_planner", False))
+        clarifying = bool(getattr(outcome, "clarifying", False))
+        refused = bool(getattr(outcome, "refused", False))
+        # P0: tool/date paths keep composer off so clock/search is not final.
+        # Clarify / refuse / social stops still need composed_body.
+        if (
+            outcome.visible is not None
+            and str(outcome.visible).strip()
+            and not delegated_planner
+            and (use_composer or clarifying or refused)
+        ):
             extra["composed_body"] = outcome.visible
             if outcome.windows:
                 extra["evidence_text"] = outcome.windows[0].text
+        elif outcome.windows and "evidence_text" not in extra:
+            extra["evidence_text"] = outcome.windows[0].text
         if bool(thinking):
             extra.setdefault("policy_mode", "thinking")
+        # Progressive disclosure: planner sees Level-1 catalog, names a skill, then body loads.
+        if bool(skills) and skills_dir and not (getattr(outcome, "skill_body", "") or ""):
+            from ncm_iwsp_gpt1.splice_lm import planner_select_and_load
+            skill, sel_meta = planner_select_and_load(
+                user_text,
+                skills_dir,
+                planner=selection_planner_ref,
+                planner_tok=planner_tok,
+                pretok=session.pretok,
+                eos_id=eos_id,
+                exclude_ids=exclude,
+                pad_id=pad_id,
+                selected_by="planner",
+            )
+            session.last_skill_selection = sel_meta
+            if skill is not None:
+                outcome.skill_name = skill.name
+                outcome.skill_body = skill.body
+                outcome.skill_path = skill.path
+                outcome.skill_truncated = bool(skill.truncated)
+                outcome.selected_by = skill.selected_by or "planner"
+            session.last_skill = {
+                "loaded": bool(getattr(outcome, "skill_body", "")),
+                "name": getattr(outcome, "skill_name", None),
+                "path": getattr(outcome, "skill_path", "") or "",
+                "body_chars": len(getattr(outcome, "skill_body", "") or ""),
+                "selected_by": getattr(outcome, "selected_by", "") or "",
+                "planned_name": sel_meta.get("planned_name"),
+                "saw_catalog": sel_meta.get("saw_catalog"),
+                "raw_replies": sel_meta.get("raw_replies"),
+                "dropped_names": sel_meta.get("dropped_names"),
+                "chunk_count": sel_meta.get("chunk_count"),
+                "truncated_descriptions": sel_meta.get("truncated_descriptions"),
+                "parse_status": sel_meta.get("parse_status"),
+                "selection_method": sel_meta.get("selection_method"),
+            }
+            session.last_thinking["skill"] = getattr(outcome, "skill_name", None)
         skill_body = getattr(outcome, "skill_body", "") or ""
         if skill_body:
             extra["skill_text"] = skill_body
@@ -231,6 +294,8 @@ def attach_memory_splice(
         thinking_evidence = getattr(outcome, "thinking_evidence", "") or ""
         if thinking_evidence and "evidence_text" not in extra:
             extra["evidence_text"] = thinking_evidence
+        if thinking_evidence and (use_composer is False or delegated_planner):
+            extra["tool_evidence"] = thinking_evidence
         rsi_trace = getattr(session, "last_rsi_trace", None) or {}
         if (
             rsi_trace.get("reply")
@@ -238,11 +303,13 @@ def attach_memory_splice(
             and "composed_body" not in extra
         ):
             extra["composed_body"] = rsi_trace["reply"]
+        # Skill-loaded turns: pristine planner follows SKILL.md; Infini ignores it.
+        answer_planner = selection_planner_ref if skill_body else planner
         planned = plan_post_prefix_tokens(
             prefix,
             pad_id,
             session.pretok,
-            planner,
+            answer_planner,
             eos_id=eos_id,
             exclude_ids=exclude,
             assistant_open_ids=open_ids,
@@ -301,6 +368,13 @@ def attach_memory_splice(
     session.memory_store = store
     session.thinking_attached = bool(thinking)
     session.tools_attached = bool(tools)
+    try:
+        from ncm_iwsp_gpt1.search_recovery import set_turn_tools_permitted
+        # F18: all-features preview attaches memory first, so record --tools here.
+        # Search stays off when this session did not enable tools.
+        set_turn_tools_permitted(bool(tools))
+    except Exception:
+        pass
     session.skills_attached = bool(skills)
     if rsi:
         session.rsi_attached = True

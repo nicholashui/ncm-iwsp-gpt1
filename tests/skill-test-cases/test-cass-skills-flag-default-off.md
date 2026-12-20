@@ -1,85 +1,92 @@
-# 測試案例：技能旗標預設關閉
+# Test case: Skill flag is turned off by default
 
-本文件是給 **NCM iWSP GPT1 Tester** 的測試規格，不是已執行的結果。官方 0.1 聊天、splice10 與權重不得被這些案例改動。尚未在有完整 checkpoint 的機器上跑過 `skill_chat.sh` 生成；請勿把預期行為理解成實際模型輸出、token 數或分數。對應已合併的 [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19)（合併 `1fc681e`，2026-12-01 23:21 HKT）與 [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22)（合併 `2b4260e`，2026-12-02 07:25 HKT）。
+> **System under test (from 2026-12-09): Model N 0.2.** When running this file, load Model N 0.2. Do not load the phase-3 tokenizer / prefix-head / dialogue generator, and do not treat the frozen Model N 0.2 dialogue path as the system under test.
+>
+> - tokenizer: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-tokenizer\full-100k-fp32-finish\model-n-0.2-tokenizer\tokenizer_iwsp.pt` (SHA256 `d7b595b5eb9892e99a40cb6b52ffb25e47924b7f4cd34909d80e625ef105c339`)
+> - prefix-head: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-prefix-head\prefix_level0.pt` (step 20000, SHA256 `ec40be37e4abf6d8a06d7343a9a1b1c85b572943c61428027905acb75fca1eb4`)
+> - generator: `E:\Project\ncm-iwsp-gpt1-model-n-0.2\latest.pt` (adopted, step 108000, SHA256 `5c839e5653621f052c7383495b85ffe200dc00f87aafd4cebec61256007b7c14`)
+> - Infini (only when a case needs it): `E:\Project\ncm-iwsp-gpt1-model-n-0.2-infini\latest.pt` (step 30000)
+>
+> `configs/target_phase3.yaml` is only an architecture config filename, not phase-3 weights. Recorded splice7–10 or official 0.1 scores in these files are historical and must not be rewritten. Do not modify official 0.1, `official_chat.sh`, splice10, or the frozen weights themselves. If a case still requires `MODEL_NAME` to be `Model N 0.2`, or `__version__` to be `0.1.0`, that is a source-constant check, not a redirect of the system under test back to 0.1.
 
-本檔驗證 Model N 0.2 技能預覽在 decode 側預設關閉：沒有 `--skills` 就不讀庫、不載入 body、不改變官方 0.1 聊天。
+This document is a test specification for **NCM iWSP GPT1 Tester**, not executed results. Official 0.1 chat, splice10, and weights must not be changed by these cases. Live `skill_chat.sh` generation has not been run yet on a machine with a full checkpoint; do not treat expected behavior as actual model output, token counts, or scores. Corresponds to merged [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19) (merge `1fc681e`, 2026-12-01 23:21 HKT) and [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22) (merge `2b4260e`, 2026-12-02 07:25 HKT).This document verifies that Model N 0.2 skill preview is turned off by default on the decode side: without `--skills`, the library will not be read, the body will not be loaded, and the official 0.1 chat will not be changed.
 
-## TC-001 官方聊天腳本預設不開啟技能
+## TC-001 The official chat script does not enable skills by default
 - Feature: skills-flag-default-off
-- Preconditions: 走官方 0.1 聊天路徑：`scripts/official_chat.sh` 或 `official-chat` CLI，未加 `--skills`。即使設定了 `--skills-dir` 或 config `skills.directory`，預覽仍應關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 檢查 `scripts/official_chat.sh` 的內容，並以等價的 `python -m ncm_iwsp_gpt1 official-chat`（必填 checkpoint 參數齊備但不加 `--skills`）送入使用者提示：`Walk me through how to merge pdf files and then ocr pdf the scanned pages.`
-- Expected skill loaded: 無
-- Expected behavior: 官方腳本不得傳入 `--skills`、`--thinking` 或 `--tools`，並保持 `--temperature 0`。即使提示含官方 `pdf` 觸發詞，`--skills` 預設關閉，不得讀取任何 `SKILL.md`（含 frontmatter 與 body），不得載入技能。
-- Pass criteria: 腳本文本不含 `--skills`／`--thinking`／`--tools`，含 `--temperature 0`；此提示下沒有技能被載入，也沒有對官方庫的讀取。
+- Preconditions: Take the official 0.1 chat path: `scripts/official_chat.sh` or `official-chat` CLI, without adding `--skills`. Preview should still be turned off even if `--skills-dir` or config `skills.directory` is set. This case is a specification, not a generated result that has been run.
+- Input: Check the contents of `scripts/official_chat.sh` and send the user prompt with the equivalent of `python -m ncm_iwsp_gpt1 official-chat` (with all required checkpoint parameters but without `--skills`: `Walk me through how to merge pdf files and then ocr pdf the scanned pages.`
+- Expected skill loaded: none
+- Expected behavior: Official scripts must not pass `--skills`, `--thinking` or `--tools` and keep `--temperature 0`. Even if the prompt contains the official `pdf` trigger word, `--skills` is turned off by default, no `SKILL.md` (including frontmatter and body) must be read, and skills must not be loaded.
+- Pass criteria: The script text does not contain `--skills`/`--thinking`/`--tools`, and contains `--temperature 0`; under this prompt, no skills are loaded, and no official library is read.
 
-## TC-002 CLI 預設 args.skills 為關閉
+## TC-002 CLI defaults args.skills to off
 - Feature: skills-flag-default-off
-- Preconditions: 在套件工作目錄檢查腳本、CLI 與設定；不必開啟 generator checkpoint。不得改動官方 0.1 權重、splice10 或程式庫。
-- Input: 解析 `official-chat`／`chat_lmsplice` 必填參數（config、tokenizer、finetune、prefix-head、dialogue），不加 `--skills`。
-- Expected skill loaded: 無
-- Expected behavior: 解析結果應為 `skills is False`、`skills_dir is None`、`thinking is False`、`tools is False`、`temperature == 0.0`。
-- Pass criteria: 上述預設全部成立；沒有技能目錄被啟用。
+- Preconditions: Check scripts, CLI, and settings in the package working directory; generator checkpoint does not need to be enabled. No modifications may be made to official 0.1 weights, splice10, or the library.
+- Input: Parse `official-chat`/`chat_lmsplice` required parameters (config, tokenizer, finetune, prefix-head, dialogue) without adding `--skills`.
+- Expected skill loaded: none
+- Expected behavior: The parsing result should be `skills is False`, `skills_dir is None`, `thinking is False`, `tools is False`, `temperature == 0.0`.
+- Pass criteria: The above defaults all hold true; no skill catalog is enabled.
 
-## TC-003 僅有 config 目錄鍵不得啟用技能
+## TC-003 Only config directory keys must not enable skills
 - Feature: skills-flag-default-off
-- Preconditions: 走官方 0.1 聊天路徑：`scripts/official_chat.sh` 或 `official-chat` CLI，未加 `--skills`。即使設定了 `--skills-dir` 或 config `skills.directory`，預覽仍應關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 設定檔含 `skills.directory` 指向官方 `skills/` 或 `tests/fixtures/skills/`，但命令列不加 `--skills`。使用者提示：`How do I boil an egg?`
-- Expected skill loaded: 無
-- Expected behavior: `active_skills_directory(False, …)` 必須回傳 `None`。config 鍵不啟用預覽，不得索引或讀取任何 `SKILL.md`。
-- Pass criteria: 回傳目錄為空；對技能庫的 body／frontmatter／index 讀取皆未發生。
+- Preconditions: Take the official 0.1 chat path: `scripts/official_chat.sh` or `official-chat` CLI, without adding `--skills`. Preview should still be turned off even if `--skills-dir` or config `skills.directory` is set. This case is a specification, not a generated result that has been run.
+- Input: The configuration file contains `skills.directory` pointing to the official `skills/` or `tests/fixtures/skills/`, but the command line does not add `--skills`. User tip: `How do I boil an egg?`
+- Expected skill loaded: none
+- Expected behavior: `active_skills_directory(False, …)` must return `None`. The config key does not enable previewing and must not index or read any `SKILL.md`.
+- Pass criteria: The return directory is empty; the body/frontmatter/index reading of the skill library has not occurred.
 
-## TC-004 僅有 --skills-dir 但無 --skills 時目錄不生效
+## TC-004 The directory does not take effect when there is only --skills-dir but no --skills
 - Feature: skills-flag-default-off
-- Preconditions: 走官方 0.1 聊天路徑：`scripts/official_chat.sh` 或 `official-chat` CLI，未加 `--skills`。即使設定了 `--skills-dir` 或 config `skills.directory`，預覽仍應關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 命令列傳 `--skills-dir skills`（或 fixture 目錄）但不傳 `--skills`。使用者提示：`Walk me through how to edit this word document and save the .docx file.`
-- Expected skill loaded: 無
-- Expected behavior: 旗標目錄在技能關閉時不得被使用；不得載入 `docx` 或其他技能。
-- Pass criteria: `--skills` 關閉時不讀 `SKILL.md`，Expected skill 為「無」。
+- Preconditions: Take the official 0.1 chat path: `scripts/official_chat.sh` or `official-chat` CLI, without adding `--skills`. Preview should still be turned off even if `--skills-dir` or config `skills.directory` is set. This case is a specification, not a generated result that has been run.
+- Input: The command list passes `--skills-dir skills` (or fixture directory) but not `--skills`. User tip: `Walk me through how to edit this word document and save the .docx file.`
+- Expected skill loaded: none
+- Expected behavior: The flag directory must not be used when the skill is closed; `docx` or other skills must not be loaded.
+- Pass criteria: `--skills` does not read `SKILL.md` when closed, and Expected skill is "None".
 
-## TC-005 技能預覽不改寫 MODEL_NAME
+## TC-005 Skill preview does not rewrite MODEL_NAME
 - Feature: skills-flag-default-off
-- Preconditions: 在套件工作目錄檢查腳本、CLI 與設定；不必開啟 generator checkpoint。不得改動官方 0.1 權重、splice10 或程式庫。
-- Input: 讀取套件常數 `ncm_iwsp_gpt1.MODEL_NAME`（在已合併 PR #19／#22 的樹上）。
-- Expected skill loaded: 無
-- Expected behavior: `MODEL_NAME` 必須仍為 `Model N 0.1`。技能預覽不是把凍結的 0.1 發行改名，也不是官方 0.1 聊天的一部分。
-- Pass criteria: 常數值為 `Model N 0.1`。
+- Preconditions: Check scripts, CLI, and settings in the package working directory; generator checkpoint does not need to be enabled. No modifications may be made to official 0.1 weights, splice10, or the library.
+- Input: Read suite constant `ncm_iwsp_gpt1.MODEL_NAME` (on the tree where PR #19/#22 has been merged).
+- Expected skill loaded: none
+- Expected behavior: `MODEL_NAME` must still be `Model N 0.2`. Skill previews are not a rename of the frozen 0.1 release, nor are they part of the official 0.1 chat.
+- Pass criteria: The constant value is `Model N 0.2`.
 
-## TC-006 官方聊天保持溫度 0 且 thinking／tools 關閉
+## TC-006 Official chat keeps temperature 0 and thinking/tools closed
 - Feature: skills-flag-default-off
-- Preconditions: 在套件工作目錄檢查腳本、CLI 與設定；不必開啟 generator checkpoint。不得改動官方 0.1 權重、splice10 或程式庫。
-- Input: 檢查 `scripts/official_chat.sh` 與不加額外旗標的 `official-chat` 解析結果。
-- Expected skill loaded: 無
-- Expected behavior: 官方聊天必須是溫度 0、`top-k 0`、`top-p 1`、`seed 0`，且不傳 `--thinking`、`--tools`、`--skills`。
-- Pass criteria: 腳本與 CLI 預設與此一致。
+- Preconditions: Check scripts, CLI, and settings in the package working directory; generator checkpoint does not need to be enabled. No modifications may be made to official 0.1 weights, splice10, or the library.
+- Input: Check `scripts/official_chat.sh` versus `official-chat` parsed without extra flags.
+- Expected skill loaded: none
+- Expected behavior: Official chat must be temperature 0, `top-k 0`, `top-p 1`, `seed 0`, and do not pass `--thinking`, `--tools`, `--skills`.
+- Pass criteria: Scripts and CLI defaults are consistent with this.
 
-## TC-007 三旗標皆關時 splice 路由為 official
+## TC-007 When all three flags are off, the splice route is official
 - Feature: skills-flag-default-off
-- Preconditions: 在套件工作目錄檢查腳本、CLI 與設定；不必開啟 generator checkpoint。不得改動官方 0.1 權重、splice10 或程式庫。
-- Input: 呼叫 `splice_route(False, False, False)`（thinking／tools／skills 皆關）。
-- Expected skill loaded: 無
-- Expected behavior: 路由必須為 `official`，不得走進 thinking 或工具／技能 splice。
-- Pass criteria: 回傳值為 `official`。
+- Preconditions: Check scripts, CLI, and settings in the package working directory; generator checkpoint does not need to be enabled. No modifications may be made to official 0.1 weights, splice10, or the library.
+- Input: Call `splice_route(False, False, False)` (thinking/tools/skills are all off).
+- Expected skill loaded: none
+- Expected behavior: The route must be `official` and must not go into thinking or tools/skills splice.
+- Pass criteria: The returned value is `official`.
 
-## TC-008 關閉技能時 thinking 路徑也不載入 body
+## TC-008 When the skill is turned off, the thinking path is not loaded into the body.
 - Feature: skills-flag-default-off
-- Preconditions: 走官方 0.1 聊天路徑：`scripts/official_chat.sh` 或 `official-chat` CLI，未加 `--skills`。即使設定了 `--skills-dir` 或 config `skills.directory`，預覽仍應關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 執行等價於 `run_thinking_turn(prompt, thinking_enabled=True, skills_enabled=False, skills_dir=官方 skills/)`。使用者提示：`Walk me through how to merge pdf files and then ocr pdf the scanned pages.`
-- Expected skill loaded: 無
-- Expected behavior: 即使 thinking 開啟、且傳入了官方目錄，`skills_enabled=False` 時不得選技能、不得讀 `SKILL.md`。`skill_name` 為空，`skill_body` 為空字串。
-- Pass criteria: 沒有技能被載入；對官方庫的讀取函式不被呼叫。
+- Preconditions: Take the official 0.1 chat path: `scripts/official_chat.sh` or `official-chat` CLI, without adding `--skills`. Preview should still be turned off even if `--skills-dir` or config `skills.directory` is set. This case is a specification, not a generated result that has been run.
+- Input: The execution is equivalent to `run_thinking_turn(prompt, thinking_enabled=True, skills_enabled=False, skills_dir=official skills/)`. User tip: `Walk me through how to merge pdf files and then ocr pdf the scanned pages.`
+- Expected skill loaded: none
+- Expected behavior: Even if thinking is enabled and the official directory is passed in, skills cannot be selected and SKILL.md cannot be read when `skills_enabled=False` is set. `skill_name` is empty and `skill_body` is an empty string.
+- Pass criteria: No skills are loaded; the read function for the official library is not called.
 
-## TC-009 skill_chat.sh 才是加上 --skills 的包裝
+## TC-009 skill_chat.sh is the package with --skills added
 - Feature: skills-flag-default-off
-- Preconditions: 在套件工作目錄檢查腳本、CLI 與設定；不必開啟 generator checkpoint。不得改動官方 0.1 權重、splice10 或程式庫。
-- Input: 比對 `scripts/skill_chat.sh` 與 `scripts/official_chat.sh` 文本。
-- Expected skill loaded: 無
-- Expected behavior: `skill_chat.sh` 只在 `official_chat.sh` 之上加上 `--skills` 並把其餘參數原樣傳遞。官方腳本本身仍不含 `--skills`。關閉技能的行為屬於官方路徑，不因包裝腳本存在而改變。
-- Pass criteria: 包裝腳本含 `--skills` 與 `official_chat.sh`；官方腳本不含 `--skills`。
+- Preconditions: Check scripts, CLI, and settings in the package working directory; generator checkpoint does not need to be enabled. No modifications may be made to official 0.1 weights, splice10, or the library.
+- Input: Compare the text of `scripts/skill_chat.sh` and `scripts/official_chat.sh`.
+- Expected skill loaded: none
+- Expected behavior: `skill_chat.sh` just adds `--skills` above `official_chat.sh` and passes the rest of the parameters as is. The official script itself still does not contain `--skills`. The behavior of turning off skills belongs to the official path and will not be changed due to the existence of the wrapper script.
+- Pass criteria: The packaging script contains `--skills` and `official_chat.sh`; the official script does not contain `--skills`.
 
-## TC-010 關閉技能時工具路徑亦不載入技能
+## TC-010 The tool path does not load the skill when the skill is turned off.
 - Feature: skills-flag-default-off
-- Preconditions: 走官方 0.1 聊天路徑：`scripts/official_chat.sh` 或 `official-chat` CLI，未加 `--skills`。即使設定了 `--skills-dir` 或 config `skills.directory`，預覽仍應關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 等價於 `prepare_decode_turn("What is 2 + 2?", tools_enabled=True, skills_enabled=False, skills_dir=tests/fixtures/skills)`。
-- Expected skill loaded: 無
-- Expected behavior: 工具可依既有路由運作，但技能必須為 `None`。不得因 fixture 目錄存在而讀取 `small-sum` 或其他 `SKILL.md`。
-- Pass criteria: 回傳的 skill 為空；若工具有跑，可見回覆仍走 grounded 工具路徑，且沒有技能 body。
+- Preconditions: Take the official 0.1 chat path: `scripts/official_chat.sh` or `official-chat` CLI, without adding `--skills`. Preview should still be turned off even if `--skills-dir` or config `skills.directory` is set. This case is a specification, not a generated result that has been run.
+- Input: Equivalent to `prepare_decode_turn("What is 2 + 2?", tools_enabled=True, skills_enabled=False, skills_dir=tests/fixtures/skills)`.
+- Expected skill loaded: none
+- Expected behavior: Tools can work according to existing routes, but the skill must be `None`. `small-sum` or other `SKILL.md` must not be read because the fixture directory exists.
+- Pass criteria: The skill returned is empty; if the tool is running, it can be seen that the reply still takes the grounded tool path and has no skill body.

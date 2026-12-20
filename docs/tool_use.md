@@ -1,6 +1,6 @@
 # Read-only tools (Model N 0.2 preview)
 
-This mode is optional and **off by default**. It is not a retitling of the frozen Model N 0.1 release. `MODEL_NAME` stays `Model N 0.1`. `scripts/official_chat.sh` does not enable tools.
+This mode is optional and **off by default**. It is not a retitling of the frozen Model N 0.1 release. `MODEL_NAME` stays `Model N 0.2`. `scripts/official_chat.sh` does not enable tools.
 
 The loop sits outside the frozen generator. It reuses the reply-policy gates, calls at most about three read-only tools, then splices one Assistant body. Residual VQ codes are not rewritten, and `predict_level0` stays false. HTTP is not added to `splice_lm.py`.
 

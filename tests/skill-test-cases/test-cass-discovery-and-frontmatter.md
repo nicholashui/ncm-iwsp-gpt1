@@ -1,85 +1,92 @@
-# 測試案例：發現與 frontmatter 校驗
+# Test case: discovery and frontmatter verification
 
-本文件是給 **NCM iWSP GPT1 Tester** 的測試規格，不是已執行的結果。官方 0.1 聊天、splice10 與權重不得被這些案例改動。尚未在有完整 checkpoint 的機器上跑過 `skill_chat.sh` 生成；請勿把預期行為理解成實際模型輸出、token 數或分數。對應已合併的 [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19)（合併 `1fc681e`，2026-12-01 23:21 HKT）與 [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22)（合併 `2b4260e`，2026-12-02 07:25 HKT）。
+> **System under test (from 2026-12-09): Model N 0.2.** When running this file, load Model N 0.2. Do not load the phase-3 tokenizer / prefix-head / dialogue generator, and do not treat the frozen Model N 0.2 dialogue path as the system under test.
+>
+> - tokenizer: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-tokenizer\full-100k-fp32-finish\model-n-0.2-tokenizer\tokenizer_iwsp.pt` (SHA256 `d7b595b5eb9892e99a40cb6b52ffb25e47924b7f4cd34909d80e625ef105c339`)
+> - prefix-head: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-prefix-head\prefix_level0.pt` (step 20000, SHA256 `ec40be37e4abf6d8a06d7343a9a1b1c85b572943c61428027905acb75fca1eb4`)
+> - generator: `E:\Project\ncm-iwsp-gpt1-model-n-0.2\latest.pt` (adopted, step 108000, SHA256 `5c839e5653621f052c7383495b85ffe200dc00f87aafd4cebec61256007b7c14`)
+> - Infini (only when a case needs it): `E:\Project\ncm-iwsp-gpt1-model-n-0.2-infini\latest.pt` (step 30000)
+>
+> `configs/target_phase3.yaml` is only an architecture config filename, not phase-3 weights. Recorded splice7–10 or official 0.1 scores in these files are historical and must not be rewritten. Do not modify official 0.1, `official_chat.sh`, splice10, or the frozen weights themselves. If a case still requires `MODEL_NAME` to be `Model N 0.2`, or `__version__` to be `0.1.0`, that is a source-constant check, not a redirect of the system under test back to 0.1.
 
-本檔驗證發現階段只讀 frontmatter、官方庫 metadata 契約，以及 name／description／triggers／tool 規則。
+This document is a test specification for **NCM iWSP GPT1 Tester**, not executed results. Official 0.1 chat, splice10, and weights must not be changed by these cases. Live `skill_chat.sh` generation has not been run yet on a machine with a full checkpoint; do not treat expected behavior as actual model output, token counts, or scores. Corresponds to merged [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19) (merge `1fc681e`, 2026-12-01 23:21 HKT) and [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22) (merge `2b4260e`, 2026-12-02 07:25 HKT).This document verifies that only the frontmatter, official library metadata contract, and name/description/triggers/tool ​​rules are read during the discovery phase.
 
-## TC-021 索引只讀 frontmatter、不載入 body
+## TC-021 Index read-only frontmatter, do not load body
 - Feature: discovery-and-frontmatter
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 對官方 `skills/` 呼叫 `index_skills`，並在測試中把 `read_skill_body` 換成若被呼叫就失敗的探測。
-- Expected skill loaded: 無
-- Expected behavior: 發現階段只掃描各 `SKILL.md` 的閉合 YAML frontmatter（以及確認 body 非空的檢查，但不把 body 全文留給選取結果）。索引過程不得把任何技能 body 提供給 planner 或 generator。
-- Pass criteria: 索引成功得到 50 筆 metadata；body 探測若僅針對「把 body 載入為選取結果」則不被觸發，或僅存在非空檢查而不把正文交給生成器。選取尚未發生，故 Expected skill 為「無」。
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: Call `index_skills` on the official `skills/` and replace `read_skill_body` in tests with a probe that fails if called.
+- Expected skill loaded: none
+- Expected behavior: The discovery phase only scans the closing YAML frontmatter of each `SKILL.md` (and checks to confirm that the body is not empty, but does not leave the full text of the body for the selection result). The indexing process must not provide any skill body to the planner or generator.
+- Pass criteria: The index successfully obtained 50 pieces of metadata; if the body detection is only for "loading the body as the selection result", it will not be triggered, or there will only be a non-null check without passing the body to the generator. The selection has not yet occurred, so the Expected skill is None.
 
-## TC-022 官方庫索引為 50 個唯一小寫 slug 且按名稱排序
+## TC-022 The official library is indexed with 50 unique lowercase slugs and sorted by name
 - Feature: discovery-and-frontmatter
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 呼叫 `index_skills(Path("skills"))` 並收集 `name`。
-- Expected skill loaded: 無
-- Expected behavior: 必須剛好 50 項、名稱唯一、等於其所在目錄 slug、依字母排序。必須包含 9 個 portable slug；不得包含測試 fixture 的 `boil-egg`、`hk-clock`、`small-sum`。
-- Pass criteria: 數量、唯一性、排序與名稱／目錄一致性全部成立。
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: Call `index_skills(Path("skills"))` and collect `name`.
+- Expected skill loaded: none
+- Expected behavior: There must be exactly 50 items, unique names, equal to the directory slug in which they are located, and sorted alphabetically. Must contain 9 portable slugs; `boil-egg`, `hk-clock`, `small-sum` of the test fixture must not be included.
+- Pass criteria: Quantity, uniqueness, ordering and name/directory consistency all hold true.
 
-## TC-023 每份 SKILL.md 必須有閉合的 --- YAML
+## TC-023 Each copy of SKILL.md must have a closing --- YAML
 - Feature: discovery-and-frontmatter
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 讀取官方庫每一個 `skills/<slug>/SKILL.md` 的開頭與 frontmatter 分隔。
-- Expected skill loaded: 無
-- Expected behavior: 每個檔案必須以 `---` 開頭，且有第二道 `---` 關閉 frontmatter，其後有非空正文。未閉合者不得被當成合法庫。
-- Pass criteria: 50 份皆通過閉合 frontmatter 與非空 body 檢查。
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: Read the beginning of each `skills/<slug>/SKILL.md` in the official library and separate it with frontmatter.
+- Expected skill loaded: none
+- Expected behavior: Each file must start with `---`, have a second `---` to close the frontmatter, and be followed by non-empty text. Those that are not closed shall not be regarded as legal libraries.
+- Pass criteria: All 50 copies passed the closed frontmatter and non-empty body checks.
 
-## TC-024 description 為必填
+## TC-024 description is required
 - Feature: discovery-and-frontmatter
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 確認官方 50 項皆有非空 `description`；另用臨時庫寫一份缺 `description` 的 `SKILL.md` 並呼叫 `index_skills`。
-- Expected skill loaded: 無
-- Expected behavior: 官方項皆有 description。缺 description 的臨時庫必須在開 checkpoint 前以 `SkillError`（description is required）失敗。
-- Pass criteria: 官方庫通過；缺 description 的庫索引失敗。
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: Confirm that all 50 official items have non-empty `description`; also use a temporary library to write a `SKILL.md` that lacks `description` and call `index_skills`.
+- Expected skill loaded: none
+- Expected behavior: All official items have descriptions. Temporary libraries lacking description must fail with `SkillError` (description is required) before opening checkpoint.
+- Pass criteria: The official library passes; the library index that lacks description fails.
 
-## TC-025 triggers 可選；官方 50 項皆有且無完全相同觸發字串衝突
+## TC-025 triggers are optional; all 50 official items are available and there is no identical trigger string conflict.
 - Feature: discovery-and-frontmatter
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 收集官方 50 項 frontmatter 的 `triggers` 清單，檢查字串集合是否有跨技能完全相同的觸發語。
-- Expected skill loaded: 無
-- Expected behavior: `triggers` 可省略；若出現必須是字串清單。遷移紀錄與單元測試要求：這 50 項之間沒有 exact-string 觸發衝突。本套件應重述並核對此事實。
-- Pass criteria: 無兩個不同技能共享同一條完全相同的 trigger 字串；每項 trigger 長度合法（不少於 3 個字元）。
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: Collect the official list of 50 frontmatter `triggers` and check whether the string set has exactly the same trigger words across skills.
+- Expected skill loaded: none
+- Expected behavior: `triggers` can be omitted; if present it must be a list of strings. Migration records and unit testing requirements: There are no exact-string trigger conflicts between these 50 items. This fact should be restated and verified in this kit.
+- Pass criteria: No two different skills share the same trigger string; each trigger is of legal length (no less than 3 characters).
 
-## TC-026 tool 僅能為四個允許值；官方只有 deep-research-protocol 設定
+## TC-026 tool can only have four allowed values; the official setting is only deep-research-protocol
 - Feature: discovery-and-frontmatter
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 讀取官方 50 項的 `tool` 欄位。
-- Expected skill loaded: 無
-- Expected behavior: `tool` 可省略。若出現，只能是 `web_search`、`fetch_url`、`calculator`、`current_datetime` 之一。官方庫中只有 `deep-research-protocol` 設 `tool: web_search`；其餘 49 項（含全部 office／GUI 技能）沒有 `tool` 欄位。該提示不取代工具路由。
-- Pass criteria: 工具集合 ⊆ {None, web_search}；`web_search` 僅對應 `deep-research-protocol`；49 項為 None。
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: Read the `tool` field of the official 50 items.
+- Expected skill loaded: none
+- Expected behavior: `tool` can be omitted. If present, it can only be one of `web_search`, `fetch_url`, `calculator`, and `current_datetime`. In the official library, only `deep-research-protocol` is set with `tool: web_search`; the remaining 49 items (including all office/GUI skills) do not have a `tool` field. This tip does not replace tool routing.
+- Pass criteria: Toolset ⊆ {None, web_search}; `web_search` only corresponds to `deep-research-protocol`; 49 items are None.
 
-## TC-027 name 必須是小寫 slug 且與目錄名相符
+## TC-027 name must be a lowercase slug and match the directory name
 - Feature: discovery-and-frontmatter
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 核對官方 50 項 `name ==` 目錄名，並符合小寫 slug 規則；另用臨時庫把目錄叫 `pdf` 但 name 寫成 `PDF` 或 `other`。
-- Expected skill loaded: 無
-- Expected behavior: 官方項全部相符。不符者 `index_skills` 必須失敗（name does not match 或 name must be a lowercase slug），且發生在開 checkpoint 之前。
-- Pass criteria: 官方庫通過；不符的臨時庫索引失敗。
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: Check the official 50 `name ==` directory names and comply with the lowercase slug rules; use a temporary library to call the directory `pdf` but write the name as `PDF` or `other`.
+- Expected skill loaded: none
+- Expected behavior: All official items match. Otherwise `index_skills` must fail (name does not match or name must be a lowercase slug), and occurs before checkpointing.
+- Pass criteria: The official library passes; the inconsistent temporary library index fails.
 
-## TC-028 空 body 使庫無效
+## TC-028 An empty body invalidates the library
 - Feature: discovery-and-frontmatter
-- Preconditions: 已啟用 `--skills`；技能庫為本案例所述的臨時測試目錄（非官方 50 項）。無效庫必須在開啟 generator checkpoint 之前失敗。本案例為規格。
-- Input: 臨時庫中建立合法 frontmatter 但關閉 `---` 之後沒有可見正文的 `SKILL.md`，呼叫 `index_skills`。
-- Expected skill loaded: 無
-- Expected behavior: 必須以 `SkillError`（empty body）失敗，不得把空技能交給選取或 planner。
-- Pass criteria: 索引失敗；沒有 checkpoint 被開啟。
+- Preconditions: `--skills` is enabled; the skills library is the temporary test directory described in this case (unofficial 50 items). Invalid libraries must fail before enabling generator checkpoint. This case is a specification.
+- Input: To create a valid frontmatter in the temporary library but with no visible text after closing `---`, call `index_skills`.
+- Expected skill loaded: none
+- Expected behavior: Must fail with `SkillError` (empty body), empty skills must not be given to the selector or planner.
+- Pass criteria: Indexing failed; no checkpoints were enabled.
 
-## TC-029 發現階段不把技能正文送進 generator
+## TC-029 The skill text is not sent to the generator during the discovery phase.
 - Feature: discovery-and-frontmatter
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 只執行 `index_skills(官方目錄)`，不呼叫 `select_and_load`，也不啟動 decode／thinking 生成。
-- Expected skill loaded: 無
-- Expected behavior: 512-token generator 不得接收任何 `SKILL.md` body。發現只為選取準備 frontmatter。`predict_level0` 仍為 false。
-- Pass criteria: 沒有生成步驟被呼叫；沒有技能正文進入 generator 視窗。
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: Only execute `index_skills(official directory)`, do not call `select_and_load`, and do not start decode/thinking generation.
+- Expected skill loaded: none
+- Expected behavior: 512-Token generator MUST NOT receive any `SKILL.md` body. Found that only frontmatter is prepared for selection. `predict_level0` remains false.
+- Pass criteria: No generation steps are called; no skill text enters the generator window.
 
-## TC-030 索引時忽略隱藏目錄與 __pycache__
+## TC-030 Ignore hidden directories and __pycache__ when indexing
 - Feature: discovery-and-frontmatter
-- Preconditions: 已啟用 `--skills`；技能庫為本案例所述的臨時測試目錄（非官方 50 項）。無效庫必須在開啟 generator checkpoint 之前失敗。本案例為規格。
-- Input: 在一個另外含 1 個合法技能的臨時庫中，加入 `.hidden/SKILL.md`（可故意寫成無效）與 `__pycache__/`。呼叫 `index_skills`。
-- Expected skill loaded: 無
-- Expected behavior: 名稱以 `.` 開頭的目錄與 `__pycache__` 必須被忽略。不得因隱藏目錄缺少合法 `SKILL.md` 而把整個庫判無效。索引結果只含可見的合法技能。
-- Pass criteria: 索引成功且不含隱藏目錄中的名稱；無效的隱藏檔未被讀成失敗原因。
+- Preconditions: `--skills` is enabled; the skills library is the temporary test directory described in this case (unofficial 50 items). Invalid libraries must fail before enabling generator checkpoint. This case is a specification.
+- Input: In a temporary library containing 1 additional valid skill, add `.hidden/SKILL.md` (which can be intentionally invalid) and `__pycache__/`. Call `index_skills`.
+- Expected skill loaded: none
+- Expected behavior: Directories whose names begin with `.` and `__pycache__` must be ignored. The entire library must not be invalidated because the hidden directory lacks a valid `SKILL.md`. Index results contain only visible legal skills.
+- Pass criteria: Indexing was successful and did not contain names in hidden directories; invalid hidden files were not read as failure reasons.

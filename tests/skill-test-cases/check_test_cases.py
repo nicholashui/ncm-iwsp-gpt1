@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Verify the 300 Model N 0.2 skill test-case documents."""
+"""Verify the Model N 0.2 skill test-case documents (251 cases after 49 non-English cases were removed)."""
 from __future__ import annotations
 
 import json
@@ -10,11 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-# Prefer the pack this checker was written against. In this repo the official
-# library is skills/ at the repository root (tests/skill-test-cases/ is two
-# levels down).
-_DEFAULT_PACK = Path("/workspace/ncm-n02-skills-migration/skills")
-PACK = _DEFAULT_PACK if _DEFAULT_PACK.is_dir() else ROOT.parents[1] / "skills"
+PACK = Path("/workspace/ncm-n02-skills-migration/skills")
 FRONT = Path("/tmp/skills_frontmatter.json")
 
 _WORD = re.compile(r"[a-z0-9]+")
@@ -32,7 +28,7 @@ FIELD_RE = {
     "expected_behavior": re.compile(r"^- Expected behavior: (.+)$", re.M),
     "pass_criteria": re.compile(r"^- Pass criteria: (.+)$", re.M),
 }
-PROMPT_RE = re.compile(r"使用者提示[：:]\s*`([^`]+)`")
+PROMPT_RE = re.compile(r"(?:User prompt|\u4f7f\u7528\u8005\u63d0\u793a)[：:]\s*`([^`]+)`")
 OFFICIAL = [
     "pdf", "docx", "xlsx", "frontend-design", "dataviz", "web-gui-tester",
     "systems-thinking", "structured-problem-framing", "unknown-situation-handler",
@@ -150,7 +146,7 @@ def parse_index_counts(index_text: str):
         m = re.match(r"\| `(test-cass-[^`]+)` \| (\d+) \|", line)
         if m:
             counts[m.group(1)] = int(m.group(2))
-        m2 = re.match(r"\| \*\*合計\*\* \| \*\*(\d+)\*\* \|", line)
+        m2 = re.match(r"\| \*\*(?:Total|\u5408\u8a08)\*\* \| \*\*(\d+)\*\* \|", line)
         if m2:
             total = int(m2.group(1))
         m3 = re.search(r"Grand total: \*\*(\d+)\*\*", line)
@@ -161,9 +157,9 @@ def parse_index_counts(index_text: str):
 
 def skills_enabled(pre: str) -> bool:
     pre = pre or ""
-    if re.search(r"未加 `--skills`|不加 `--skills`|skills_enabled=False|技能關閉|skills 關閉|`--skills` 關閉|未啟用 `--skills`", pre):
+    if re.search(r"\u672a\u52a0 `--skills`|\u4e0d\u52a0 `--skills`|skills_enabled=False|\u6280\u80fd\u95dc\u9589|skills \u95dc\u9589|`--skills` \u95dc\u9589|\u672a\u555f\u7528 `--skills`|without `--skills`|`--skills` off|skills off|--skills is off|skills disabled|do not pass `--skills`", pre, re.I):
         return False
-    if re.search(r"已啟用 `--skills`|已同時啟用 `--thinking` 與 `--skills`|已同時啟用 `--thinking`、`--skills`", pre):
+    if re.search(r"\u5df2\u555f\u7528 `--skills`|\u5df2\u540c\u6642\u555f\u7528 `--thinking` \u8207 `--skills`|\u5df2\u540c\u6642\u555f\u7528 `--thinking`、`--skills`|`--skills` enabled|Both `--thinking` and `--skills`|Both `--thinking`, `--skills`|skills_enabled=True|Enabled `--skills`", pre, re.I):
         return True
     return False
 
@@ -191,9 +187,13 @@ def main() -> int:
         cases.extend(parsed)
 
     ids = [c["id"] for c in cases]
-    expected_ids = [f"TC-{i:03d}" for i in range(1, 301)]
-    if len(cases) != 300:
-        errors.append(f"case count is {len(cases)}, expected 300")
+    REMOVED_IDS = ['TC-104', 'TC-108', 'TC-112', 'TC-116', 'TC-120', 'TC-124', 'TC-128', 'TC-132', 'TC-140', 'TC-144', 'TC-148', 'TC-152', 'TC-156', 'TC-160', 'TC-164', 'TC-168', 'TC-172', 'TC-176', 'TC-180', 'TC-184', 'TC-188', 'TC-192', 'TC-196', 'TC-200', 'TC-204', 'TC-208', 'TC-212', 'TC-216', 'TC-220', 'TC-224', 'TC-228', 'TC-232', 'TC-236', 'TC-240', 'TC-244', 'TC-248', 'TC-252', 'TC-256', 'TC-260', 'TC-264', 'TC-268', 'TC-272', 'TC-276', 'TC-280', 'TC-284', 'TC-288', 'TC-292', 'TC-296', 'TC-300']  # non-English cases removed 2026-12-11; must not be restored
+    expected_ids = [f"TC-{i:03d}" for i in range(1, 301) if f"TC-{i:03d}" not in REMOVED_IDS]
+    if len(cases) != 251:
+        errors.append(f"case count is {len(cases)}, expected 251")
+    restored = sorted(set(ids) & set(REMOVED_IDS))
+    if restored:
+        errors.append(f"removed non-English cases are present again: {restored}")
     if sorted(ids) != expected_ids:
         missing = [i for i in expected_ids if i not in ids]
         extra = [i for i in ids if i not in expected_ids]
@@ -226,16 +226,16 @@ def main() -> int:
             errors.append(f"missing skill file {fn}")
         else:
             got = [c for c in cases if c["file"] == fn]
-            if len(got) != 4:
-                errors.append(f"{fn} has {len(got)} cases, expected 4")
+            if len(got) not in (3, 4):
+                errors.append(f"{fn} has {len(got)} cases, expected 3 or 4")
 
     # INDEX counts
     idx_counts, idx_total = parse_index_counts(index.read_text(encoding="utf-8"))
     file_counts = defaultdict(int)
     for c in cases:
         file_counts[c["file"]] += 1
-    if idx_total != 300:
-        errors.append(f"INDEX grand total is {idx_total}, expected 300")
+    if idx_total != 251:
+        errors.append(f"INDEX grand total is {idx_total}, expected 251")
     for name, n in sorted(file_counts.items()):
         if idx_counts.get(name) != n:
             errors.append(f"INDEX count for {name} is {idx_counts.get(name)}, file has {n}")
@@ -265,21 +265,21 @@ def main() -> int:
             continue
         pre = c["preconditions"]
         # fixture / temp libraries should not be scored against official pack
-        if "tests/fixtures/skills" in pre or "臨時" in pre or "臨時庫" in (c["input"] + pre):
-            if c["expected_skill"] in OFFICIAL and "官方" in pre and "臨時" not in pre:
+        if "tests/fixtures/skills" in pre or ("\u81e8\u6642" in pre or "\u81e8\u6642\u5eab" in (c["input"] + pre) or "temporary" in pre.lower() or "temp " in pre.lower()):
+            if c["expected_skill"] in OFFICIAL and "\u5b98\u65b9" in pre and "\u81e8\u6642" not in pre:
                 pass
             else:
-                if "官方 repo-root" not in pre and "官方 `skills/`" not in pre and "官方庫" not in pre and c["file"].replace("test-cass-", "").replace(".md", "") not in OFFICIAL:
+                if ("\u5b98\u65b9 repo-root" not in pre and "official repo-root" not in pre and "\u5b98\u65b9\u5eab" not in pre and "official library" not in pre.lower() and "official `skills/`" not in pre and c["file"].replace("test-cass-", "").replace(".md", "") not in OFFICIAL):
                     continue
         exp = c["expected_skill"].strip()
-        expected = None if exp in {"無", "无"} else exp
+        expected = None if exp in {"\u7121", "\u65e0", "none", "None"} else exp
         if expected is not None and expected not in OFFICIAL and expected not in {"boil-egg", "hk-clock", "small-sum", "long-boil", "alpha", "timezone-format", "clock-hint", "long-note", "thinking-model"}:
             # non-official expected; skip official scorer
             if expected not in metas:
                 continue
         if expected not in OFFICIAL and expected is not None:
             continue
-        if expected is None and not skills_enabled(pre) and "官方" not in pre:
+        if expected is None and not skills_enabled(pre) and "\u5b98\u65b9" not in pre and "official" not in pre.lower():
             continue
         if expected is None and not skills_enabled(pre):
             # skills off: skip
@@ -341,9 +341,9 @@ def main() -> int:
         return 1
     print("PASS")
     print(f"files: {len(md_files)} test-cass-*.md + INDEX.md")
-    print(f"cases: {len(cases)} unique IDs TC-001..TC-300")
+    print(f"cases: {len(cases)} unique IDs (251 after removing 49 non-English cases)")
     print(f"official skill files: {len(OFFICIAL)} x 4 = {len(OFFICIAL)*4}")
-    print(f"INDEX counts match; grand total 300")
+    print(f"INDEX counts match; grand total 251")
     print("official-library prompts match the documented selector")
     print("no exact trigger string is shared by positive cases of two skills")
     return 0

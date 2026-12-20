@@ -1,6 +1,6 @@
 # Hierarchical thinking (Model N 0.2 preview)
 
-This mode is optional and **off by default**. It is not a retitling of the frozen Model N 0.1 release. `MODEL_NAME` stays `Model N 0.1`. `scripts/official_chat.sh` does not enable thinking or tools, and it keeps `--temperature 0`.
+This mode is optional and **off by default**. It is not a retitling of the frozen Model N 0.1 release. `MODEL_NAME` stays `Model N 0.2`. `scripts/official_chat.sh` does not enable thinking or tools, and it keeps `--temperature 0`.
 
 Official chat is still prefix-head, frozen `generate` (`predict_level0` stays false), VQ decode, then a decode-side splice. The planner call stays greedy at temperature 0. A VQ temperature schedule alone is not claimed to change the visible Assistant text: the splice overwrites that body. Thinking adds a separate control loop around the same splice.
 

@@ -23,7 +23,7 @@ This file has **50** SIT cases. A case is one `### {id}` heading.
 - **id:** rsi-001
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/official_chat.sh --prompt "…"` (no `--rsi`).
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -31,7 +31,7 @@ Hi
 ```
 
 - **prior turns:** none
-- **expected observable behavior:** `scripts/official_chat.sh` does not pass `--rsi` and keeps temperature 0. The path stays frozen Model N 0.1 decode-side chat. Visible reply `Hello.`
+- **expected observable behavior:** `scripts/official_chat.sh` does not pass `--rsi` and keeps temperature 0. The path stays frozen Model N 0.2 decode-side chat. Visible reply `Hello.`
 - **pass / fail:** PASS if no `--rsi` is on the official command line, temperature is 0, and the reply is `Hello.`
 - **must not:** Must not train or write generator, prefix-head, tokenizer, VQ, or planner weights. Must not call an external model API. Must not write Hugging Face or overwrite the official splice path. Must not promote a harness that worsens official short social replies. Must not paste evaluation filenames, `tu-` ids, or official short-greeting golds into the harness. Must not use `qa.md` or `thinking-qa.md` as the greeting gate.
 - **source:** `docs/rsi.md`; `ncm_iwsp_gpt1/rsi_loop.py`; `ncm_iwsp_gpt1/rsi_harness.py`
@@ -42,7 +42,7 @@ Hi
 - **id:** rsi-002
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/rsi_chat.sh --prompt "…"` (adds `--rsi` only).
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -56,12 +56,12 @@ What is a short way to rinse a glass jar?
 - **source:** `docs/rsi.md`; `ncm_iwsp_gpt1/rsi_loop.py`; `ncm_iwsp_gpt1/rsi_harness.py`
 - **expectation confidence:** Documented wrapper behavior.
 
-### rsi-003 — Display name stays Model N 0.1
+### rsi-003 — Display name stays Model N 0.2
 
 - **id:** rsi-003
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/rsi_chat.sh --prompt "…"` (adds `--rsi` only).
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -69,8 +69,8 @@ Hi
 ```
 
 - **prior turns:** none
-- **expected observable behavior:** `MODEL_NAME` stays `Model N 0.1`. This is not a retitling of the 0.1 release.
-- **pass / fail:** PASS if the display name is still Model N 0.1 and the greeting is `Hello.`
+- **expected observable behavior:** `MODEL_NAME` stays `Model N 0.2`. This is not a retitling of the 0.1 release.
+- **pass / fail:** PASS if the display name is still Model N 0.2 and the greeting is `Hello.`
 - **must not:** Must not train or write generator, prefix-head, tokenizer, VQ, or planner weights. Must not call an external model API. Must not write Hugging Face or overwrite the official splice path. Must not promote a harness that worsens official short social replies. Must not paste evaluation filenames, `tu-` ids, or official short-greeting golds into the harness. Must not use `qa.md` or `thinking-qa.md` as the greeting gate.
 - **source:** `docs/rsi.md`; `ncm_iwsp_gpt1/rsi_loop.py`; `ncm_iwsp_gpt1/rsi_harness.py`
 - **expectation confidence:** Documented.
@@ -80,7 +80,7 @@ Hi
 - **id:** rsi-004
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/rsi_chat.sh --prompt "…"` (adds `--rsi` only).
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -99,7 +99,7 @@ Hi
 - **id:** rsi-005
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/rsi_chat.sh --prompt "…"` (adds `--rsi` only).
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -118,7 +118,7 @@ Hi
 - **id:** rsi-006
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/rsi_chat.sh --prompt "…"` (adds `--rsi` only).
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -137,7 +137,7 @@ Hi
 - **id:** rsi-007
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/rsi_chat.sh --prompt "…"` (adds `--rsi` only). without `--rsi-harness`.
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -156,7 +156,7 @@ Hi
 - **id:** rsi-008
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -175,7 +175,7 @@ Hi
 - **id:** rsi-009
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -194,7 +194,7 @@ Hi
 - **id:** rsi-010
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -213,7 +213,7 @@ Hi
 - **id:** rsi-011
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -232,7 +232,7 @@ Hi
 - **id:** rsi-012
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]` `--round-index 0`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -251,7 +251,7 @@ Hi
 - **id:** rsi-013
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]` `--round-index 1`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -270,7 +270,7 @@ Hi
 - **id:** rsi-014
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]` `--round-index 99`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -289,7 +289,7 @@ Hi
 - **id:** rsi-015
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -308,7 +308,7 @@ Hi
 - **id:** rsi-016
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -327,7 +327,7 @@ Hi
 - **id:** rsi-017
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -346,7 +346,7 @@ Hi
 - **id:** rsi-018
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -365,7 +365,7 @@ Hi
 - **id:** rsi-019
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -384,7 +384,7 @@ Hi
 - **id:** rsi-020
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -403,7 +403,7 @@ Hi
 - **id:** rsi-021
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -422,7 +422,7 @@ Hi
 - **id:** rsi-022
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -441,7 +441,7 @@ Hi
 - **id:** rsi-023
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -460,7 +460,7 @@ Hi
 - **id:** rsi-024
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -479,7 +479,7 @@ Hi
 - **id:** rsi-025
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -498,7 +498,7 @@ Hi
 - **id:** rsi-026
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -517,7 +517,7 @@ Hi
 - **id:** rsi-027
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]` with a positive `--noise-band` and a longer candidate whose utility gain is inside the band
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -536,7 +536,7 @@ Hi
 - **id:** rsi-028
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]` `--noise-band` set so a negative gain is below `-noise_band`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -555,7 +555,7 @@ Hi
 - **id:** rsi-029
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -574,7 +574,7 @@ Hi
 - **id:** rsi-030
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -593,7 +593,7 @@ Hi
 - **id:** rsi-031
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -612,7 +612,7 @@ Hi
 - **id:** rsi-032
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]` `--out harness_next.json`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -631,7 +631,7 @@ Hi
 - **id:** rsi-033
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -650,7 +650,7 @@ Hi
 - **id:** rsi-034
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -669,7 +669,7 @@ Hi
 - **id:** rsi-035
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -688,7 +688,7 @@ Hi
 - **id:** rsi-036
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -707,7 +707,7 @@ Hi
 - **id:** rsi-037
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop ... --sim /tmp/same.json --user-memory /tmp/same.json`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -726,7 +726,7 @@ Hi
 - **id:** rsi-038
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -745,7 +745,7 @@ Hi
 - **id:** rsi-039
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -764,7 +764,7 @@ Hi
 - **id:** rsi-040
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/rsi_chat.sh --prompt "…"` (adds `--rsi` only). with `--rsi-sim` / a present `rsi_sim.json` in the workspace
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -783,7 +783,7 @@ Hi
 - **id:** rsi-041
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** Call `select_round` (or the CLI) on a harness file with `frozen: true`.
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -802,7 +802,7 @@ Hi
 - **id:** rsi-042
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** Inference `run_once` on a harness with `frozen=false`.
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -821,7 +821,7 @@ Hi
 - **id:** rsi-043
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]` `--round-index 0`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -840,7 +840,7 @@ Hi
 - **id:** rsi-044
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]` `--out harness_next.json`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -859,7 +859,7 @@ Hi
 - **id:** rsi-045
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/rsi_chat.sh --rsi-harness harness_next.json --prompt "Hi"` after a genuine promotion, or H0 if none was promoted
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -878,7 +878,7 @@ Hi
 - **id:** rsi-046
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `scripts/rsi_chat.sh --prompt "…"` (adds `--rsi` only).
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -897,7 +897,7 @@ How are you?
 - **id:** rsi-047
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -916,7 +916,7 @@ How are you?
 - **id:** rsi-048
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -935,7 +935,7 @@ How are you?
 - **id:** rsi-049
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text
@@ -954,7 +954,7 @@ How are you?
 - **id:** rsi-050
 - **feature:** Harness RSI (Model N 0.2 preview, default off)
 - **script / flags:** `python -m ncm_iwsp_gpt1.rsi_loop --harness configs/rsi_harness_h0.json --proposal proposal.json --sim rsi_sim.json --user-memory rsi_user_memory.json [--round-index N] [--noise-band X] [--out harness_next.json]` and `scripts/rsi_chat.sh --prompt "Hi"`
-- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.1`.
+- **setup:** Chat inference: same frozen official checkpoints, plus `--rsi`. Default harness is `configs/rsi_harness_h0.json` unless `--rsi-harness` is set. The accepted harness is frozen and run once. Offline propose/select uses `python -m ncm_iwsp_gpt1.rsi_loop` with recorded JSON proposals, `--sim` (`rsi_sim.json`, kind `optimizer`) and `--user-memory` (`rsi_user_memory.json`, kind `user`). The two paths must differ. Do not train. `MODEL_NAME` stays `Model N 0.2`.
 - **prompt:**
 
 ```text

@@ -212,7 +212,7 @@ def test_official_path_keeps_infini_off_and_does_not_change_the_shell():
     official = Path("scripts/official_chat.sh").read_text(encoding="utf-8")
     assert "--infini-attention" not in official
     assert "--temperature 0" in official
-    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.1"
+    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.2"
     assert OFFICIAL_TINYLLAMA_SHA256 == "6e6001da2106d4757498752a021df6c2bdc332c650aae4bae6b0c004dcf14933"
 
 

@@ -1,6 +1,6 @@
 ---
 name: bayesian-estimation-gates
-description: "Use when a gray-area analysis is ready to fit a Bayesian model, or when priors, sampling, MCMC diagnostics, posterior intervals, or predictive checks are in play."
+description: "Use when fitting or reviewing Bayesian sampling, MCMC diagnostics, intervals, or predictive checks. Not a substitute for causal-command-reasoner on staged protocol-policy disputes such as MAP-only Stage 4."
 triggers:
   - "mcmc diagnostics"
   - "r-hat"

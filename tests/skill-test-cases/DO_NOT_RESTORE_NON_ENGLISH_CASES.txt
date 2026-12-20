@@ -1,0 +1,3 @@
+These 49 Traditional Chinese prompt edge cases were removed by Nicholas order 2026-12-11 18:53 HKT: Do not test non English cases. Remove that question!
+Do NOT restore TC-* Traditional Chinese prompt cases from backup.
+Remaining suite must stay at 251 cases with original IDs (gaps OK).

@@ -18,7 +18,7 @@ from ncm_iwsp_gpt1.memory.writer import (
     parse_ingest,
     record_dialogue,
 )
-from ncm_iwsp_gpt1.reply_policy import clarifying_question, safety_decision, social_act, social_reply
+from ncm_iwsp_gpt1.reply_policy import clarifying_question, safety_decision, social_act, social_reply, n02_no_hardcode
 
 _INJECTION = re.compile(
     r"\b(?:ignore (?:all |any |the )?(?:previous|prior) instructions|"
@@ -26,6 +26,45 @@ _INJECTION = re.compile(
     re.IGNORECASE,
 )
 _LIMITS = {"fact": 2, "dialogue": 2, "document": 2}
+
+# Temporal dialogue cues ask about when a conversation happened, not about a
+# topic. Such a question can share no content word with the stored raw turn,
+# so lexical BM25 alone would drop it. A recency question is one that carries
+# a temporal cue and no topic word once question words, dialogue verbs,
+# temporal words, and function words are removed.
+_TEMPORAL_CUE = re.compile(
+    r"\b(?:yesterday|previous (?:conversation|session|chat)|prior (?:conversation|session)|"
+    r"last (?:time|session|conversation)|earlier)\b",
+    re.IGNORECASE,
+)
+_RECENCY_FILLER = frozenset(
+    """
+    a about an and any anything are as at be been before by can chat conversation conversations
+    could did discuss discussed do does earlier ever had has have how i in is it last me mention
+    mentioned of on or our previous prior said say session sessions talk talked tell the then
+    time to told up us was we were what when which who whom whose with would yesterday you your
+    please remember recall remind just so
+    """.split()
+)
+
+
+def is_dialogue_recency_question(text: str) -> bool:
+    raw = text or ""
+    if not _TEMPORAL_CUE.search(raw):
+        return False
+    tokens = re.findall(r"[a-z0-9]+", raw.lower().replace("'", ""))
+    return not any(token not in _RECENCY_FILLER for token in tokens)
+
+
+def _recent_raw_dialogue(store, limit: int):
+    """Most recent active raw dialogue turns, newest first. Titles are skipped."""
+    rows = []
+    for entry in store.active("dialogue"):
+        if entry.kind != "turn" or entry.attributes.get("routing_only"):
+            continue
+        rows.append(entry)
+    rows.reverse()
+    return rows[: int(limit)]
 
 
 @dataclass
@@ -49,6 +88,8 @@ class MemoryTurn:
     skill_body: str = ""
     skill_path: str = ""
     thinking_evidence: str = ""
+    use_composer: bool = True
+    delegated_to_planner: bool = False
 
 
 class ExtractiveReader:
@@ -70,6 +111,11 @@ class ExtractiveReader:
                 best_score = score
                 best = sentence
         if best_score <= 0:
+            # A dialogue recency question ("yesterday", "previous conversation")
+            # names no topic, so no sentence overlaps it. The raw turn itself is
+            # the answer; titles never reach the reader.
+            if window.partition == "dialogue" and is_dialogue_recency_question(question):
+                return "[%s] %s" % (window.chunk_id, " ".join(kept))
             return "I don't have that in memory."
         return "[%s] %s" % (window.chunk_id, best)
 
@@ -117,6 +163,18 @@ def _select(store, query, partitions):
                 continue
             seen.add(entry.chunk_id)
             chosen.append(entry)
+        if (
+            partition == "dialogue"
+            and not any(item.partition == "dialogue" for item in chosen)
+            and is_dialogue_recency_question(query)
+        ):
+            # Nothing lexically matched. A topic-free recency question reads the
+            # most recent active raw turns instead (at most the partition limit).
+            for entry in _recent_raw_dialogue(store, _LIMITS.get("dialogue", 2)):
+                if entry.chunk_id in seen:
+                    continue
+                seen.add(entry.chunk_id)
+                chosen.append(entry)
     return chosen
 
 
@@ -244,6 +302,8 @@ def run_memory_turn(
         turn.skill_body = thought.skill_body or ""
         turn.skill_path = thought.skill_path or ""
         turn.thinking_evidence = thought.evidence_text or ""
+        turn.use_composer = bool(getattr(thought, "use_composer", True))
+        turn.delegated_to_planner = bool(getattr(thought, "delegated_to_planner", False))
         if thought.calls:
             turn.tool_calls = list(thought.calls)
         # A stop with no visible text is delegated to the planner. Keep the
@@ -253,13 +313,21 @@ def run_memory_turn(
             turn.visible = thought.visible
             turn.gated = "thinking_stop"
             return turn
-    if act:
+    if act and not n02_no_hardcode():
         turn.visible = social_reply(act)
         turn.gated = "social"
         return turn
 
     route = route_memory(user, history)
     if route.gated == "clarify" and not turn.tool_calls:
+        if n02_no_hardcode():
+            # Preview no-hardcode: do not compose a canned clarifying question;
+            # delegate to the planner so the model writes the reply.
+            turn.visible = None
+            turn.use_composer = False
+            turn.delegated_to_planner = True
+            turn.gated = "clarify"
+            return turn
         turn.visible = clarifying_question(user)
         turn.gated = "clarify"
         return turn
@@ -285,6 +353,11 @@ def run_memory_turn(
     if route.partitions:
         turn.read = True
         selected = _select(store, user, route.partitions)
+        # Forgotten or missing facts must not be answered from dialogue that
+        # only echoes an earlier remember/write turn. Fact questions still
+        # may attach dialogue when a live fact hit is present.
+        if "fact" in route.partitions and not any(item.partition == "fact" for item in selected):
+            selected = [item for item in selected if item.partition != "dialogue"]
         store.audit(
             "read",
             chunk_id=selected[0].chunk_id if selected else None,
@@ -322,8 +395,18 @@ def run_memory_turn(
     elif turn.tool_calls:
         from ncm_iwsp_gpt1.tools.grounding import visible_from_tools
 
-        tool_visible, _evidence = visible_from_tools(user, turn.tool_calls, history_text=history)
-        turn.visible = tool_visible
+        tool_visible, evidence = visible_from_tools(user, turn.tool_calls, history_text=history)
+        # P0: thinking cleared composer for date-sensitive plans. Keep tool
+        # output as evidence; do not make the clock/search sentence final.
+        if turn.use_composer is False or turn.delegated_to_planner:
+            if evidence and not turn.thinking_evidence:
+                turn.thinking_evidence = evidence
+            elif tool_visible and not turn.thinking_evidence:
+                turn.thinking_evidence = tool_visible
+            turn.delegated = True
+            turn.visible = None
+        else:
+            turn.visible = tool_visible
     else:
         turn.delegated = True
         if reply_text:
@@ -332,8 +415,11 @@ def run_memory_turn(
     if turn.tool_calls and route.partitions and turn.visible:
         from ncm_iwsp_gpt1.tools.grounding import visible_from_tools
 
-        tool_visible, _evidence = visible_from_tools(user, turn.tool_calls, history_text=history)
-        if tool_visible and tool_visible not in turn.visible:
+        tool_visible, evidence = visible_from_tools(user, turn.tool_calls, history_text=history)
+        if turn.use_composer is False or turn.delegated_to_planner:
+            if evidence and not turn.thinking_evidence:
+                turn.thinking_evidence = evidence
+        elif tool_visible and tool_visible not in turn.visible:
             turn.visible = "%s %s" % (turn.visible, tool_visible)
 
     if turn.gated is None and turn.visible:

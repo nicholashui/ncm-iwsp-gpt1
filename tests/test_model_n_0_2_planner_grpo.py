@@ -489,7 +489,7 @@ def test_dry_plan_and_official_chat_do_not_enable_grpo(capsys):
     assert "planner-grpo" not in official
     assert "--grpo" not in official
     assert "--temperature 0" in official
-    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.1"
+    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.2"
     assert ncm_iwsp_gpt1.__version__ == "0.1.0"
     package = Path("ncm_iwsp_gpt1/model_n_0_2")
     for path in package.rglob("*.py"):

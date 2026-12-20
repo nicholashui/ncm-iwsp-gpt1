@@ -1,6 +1,6 @@
 # Harness RSI (Model N 0.2 preview)
 
-This mode is optional and **off by default**. It is not a retitling of the frozen Model N 0.1 release. `MODEL_NAME` stays `Model N 0.1`. `scripts/official_chat.sh` does not pass `--rsi`, and it keeps `--temperature 0`.
+This mode is optional and **off by default**. It is not a retitling of the frozen Model N 0.2 release. `MODEL_NAME` stays `Model N 0.2`. `scripts/official_chat.sh` does not pass `--rsi`, and it keeps `--temperature 0`.
 
 `scripts/rsi_chat.sh` only adds `--rsi` in front of that wrapper. With the flag off, official chat is still prefix-head, frozen `generate`, VQ decode, and the decode-side splice. The generator, prefix head, tokenizer, VQ tables, and planner weights are not updated. A 0.2 copy of the planner stays frozen unless some other, separate path says otherwise. This preview does not train, does not call an external model API, and does not write Hugging Face or the official splice path.
 

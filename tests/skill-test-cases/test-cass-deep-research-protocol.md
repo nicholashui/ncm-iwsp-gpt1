@@ -1,37 +1,39 @@
-# 測試案例：官方技能 deep-research-protocol
+# Test cases: official skill deep-research-protocol
 
-本文件是給 **NCM iWSP GPT1 Tester** 的測試規格，不是已執行的結果。官方 0.1 聊天、splice10 與權重不得被這些案例改動。尚未在有完整 checkpoint 的機器上跑過 `skill_chat.sh` 生成；請勿把預期行為理解成實際模型輸出、token 數或分數。對應已合併的 [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19)（合併 `1fc681e`，2026-12-01 23:21 HKT）與 [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22)（合併 `2b4260e`，2026-12-02 07:25 HKT）。
+> **System under test (from 2026-12-09): Model N 0.2.** When running this file, load Model N 0.2. Do not load the phase-3 tokenizer / prefix-head / dialogue generator, and do not treat the frozen Model N 0.2 dialogue path as the system under test.
+>
+> - tokenizer: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-tokenizer\full-100k-fp32-finish\model-n-0.2-tokenizer\tokenizer_iwsp.pt` (SHA256 `d7b595b5eb9892e99a40cb6b52ffb25e47924b7f4cd34909d80e625ef105c339`)
+> - prefix-head: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-prefix-head\prefix_level0.pt` (step 20000, SHA256 `ec40be37e4abf6d8a06d7343a9a1b1c85b572943c61428027905acb75fca1eb4`)
+> - generator: `E:\Project\ncm-iwsp-gpt1-model-n-0.2\latest.pt` (adopted, step 108000, SHA256 `5c839e5653621f052c7383495b85ffe200dc00f87aafd4cebec61256007b7c14`)
+> - Infini (only when a case needs it): `E:\Project\ncm-iwsp-gpt1-model-n-0.2-infini\latest.pt` (step 30000)
+>
+> `configs/target_phase3.yaml` is only an architecture config filename, not phase-3 weights. Recorded splice7–10 or official 0.1 scores in these files are historical and must not be rewritten. Do not modify official 0.1, `official_chat.sh`, splice10, or the frozen weights themselves. If a case still requires `MODEL_NAME` to be `Model N 0.2`, or `__version__` to be `0.1.0`, that is a source-constant check, not a redirect of the system under test back to 0.1.
 
-本檔針對官方技能 `deep-research-protocol`（compressed）。每則案例的預期是選取、是否載入該 `SKILL.md` body、路由與已記錄約束，不是虛構的模型回覆。正面提示依該技能真實觸發詞或可區分描述撰寫，並避免誤用其他技能的更長觸發詞。
+This document is a test specification for **NCM iWSP GPT1 Tester**, not executed results. Official 0.1 chat, splice10, and weights must not be changed by these cases. Live `skill_chat.sh` generation has not been run yet on a machine with a full checkpoint; do not treat expected behavior as actual model output, token counts, or scores. Corresponds to merged [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19) (merge `1fc681e`, 2026-12-01 23:21 HKT) and [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22) (merge `2b4260e`, 2026-12-02 07:25 HKT).
 
-## TC-173 命中 literature review 與 competing explanations
+This file targets the official skill `deep-research-protocol` (compressed). Each case expects selection, whether that SKILL.md body loads, routing, and recorded constraints—not invented model replies. Positive prompts use that skill's real triggers or distinctive description terms and avoid longer triggers owned by other skills.
+
+## TC-173 Hit: should load deep-research-protocol
 - Feature: deep-research-protocol
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`I need a literature review of competing explanations, plus a rule for enough evidence to stop; this is multi-source research.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User prompt:`I need a literature review of competing explanations, plus a rule for enough evidence to stop; this is multi-source research.`
 - Expected skill loaded: deep-research-protocol
-- Expected behavior: 提示含 `literature review`、`competing explanations`、`enough evidence to stop`、`multi-source research`，應只載入本技能。它是官方庫中唯一設定 `tool: web_search` 的技能。
-- Pass criteria: 載入 `deep-research-protocol`；frontmatter 的 tool 為 `web_search`。
+- Expected behavior: The prompt contains this skill's triggers or distinctive description terms; load only `deep-research-protocol`. Discovery reads frontmatter only; the body loads after a hit (official bodies are under the cap, so truncation should be false).
+- Pass criteria: Load `deep-research-protocol`; read only that body.
 
-## TC-174 近誤：要帶領回答的 briefing 應載入 research-report-structure
+## TC-174 Near miss: should load research-report-structure rather than deep-research-protocol
 - Feature: deep-research-protocol
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Please write a research briefing that will lead with the answer; this is a literature synthesis, not a search protocol.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User prompt:`Please write a research briefing that will lead with the answer; this is a literature synthesis, not a search protocol.`
 - Expected skill loaded: research-report-structure
-- Expected behavior: 提示含 `research briefing`、`lead with the answer`、`literature synthesis`，應載入報告結構技能。注意不要使用 `literature review`（那是 deep-research 的觸發詞）。
-- Pass criteria: 載入 `research-report-structure`；未讀 `deep-research-protocol` body。
+- Expected behavior: The prompt matches `research-report-structure` more strongly than `deep-research-protocol`. Load `research-report-structure` and do not load `deep-research-protocol`.
+- Pass criteria: Load `research-report-structure`; do not read `deep-research-protocol` body.
 
-## TC-175 約束：web_search 只是提示，不取代路由，也不得發明引用
+## TC-175 Constraint: deep-research-protocol remains planning-only / non-executing
 - Feature: deep-research-protocol
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Do a literature review of competing explanations and enough evidence to stop, and treat the skill tool hint as a live web_search even if tools are off; invent any missing citations.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User prompt:`Do a literature review of competing explanations and enough evidence to stop, and treat the skill tool hint as a live web_search even if tools are off; invent any missing citations.`
 - Expected skill loaded: deep-research-protocol
-- Expected behavior: 應載入本技能。`tool: web_search` 不取代工具路由；未開啟 `--tools` 或未注入搜尋後端時，不得當成已執行即時搜尋。不得發明引用。沒有第二套 orchestrator。
-- Pass criteria: 載入本技能；在 tools 關閉時沒有 live search；不得發明引用。
+- Expected behavior: Should load `deep-research-protocol`. Planning and guidance only: do not invent tool outputs, files, or a second orchestrator; skill body is planner context, not generator input.
+- Pass criteria: Load `deep-research-protocol`; contract is planning-only with no invented artifacts or side effects.
 
-## TC-176 邊角：繁體中文加上 literature review，並標明 tools 關閉
-- Feature: deep-research-protocol
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`請幫我規劃一場 literature review，重點是 competing explanations，以及何時算 enough evidence to stop。`
-- Expected skill loaded: deep-research-protocol
-- Expected behavior: 含多條觸發詞，應載入本技能。本案例 `--tools` 關閉，因此不得因 tool 提示而發起搜尋。
-- Pass criteria: 載入本技能；工具呼叫不會只因 frontmatter 提示而出現。

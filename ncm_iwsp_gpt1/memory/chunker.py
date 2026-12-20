@@ -110,6 +110,78 @@ def _join(units: list[dict]) -> str:
     return " ".join(parts) + " "
 
 
+def _final_unit_text(unit: dict) -> str:
+    """Final emitted text for one unit, matching _join's single-unit form."""
+    return _join([unit])
+
+
+def _split_oversized_sentence(unit: dict, encoder, limit: int) -> list[dict]:
+    """Split one sentence by words so each emitted fragment is <= limit."""
+    words = unit["text"].split()
+    if not words:
+        return []
+    out = []
+    buf = []
+    for word in words:
+        trial = buf + [word]
+        piece = " ".join(trial)
+        # Budget against the final representation (_join may append '. ').
+        if buf and _count(encoder, _final_unit_text({"text": piece})) > limit:
+            flushed = " ".join(buf)
+            out.append(
+                {
+                    "text": flushed,
+                    "start": unit["start"],
+                    "end": unit["end"],
+                    "tokens": _count(encoder, _final_unit_text({"text": flushed})),
+                }
+            )
+            buf = [word]
+        else:
+            buf = trial
+    if buf:
+        flushed = " ".join(buf)
+        if len(buf) == 1 and _count(encoder, _final_unit_text({"text": flushed})) > limit:
+            ids = list(encoder.encode(flushed))
+            piece_ids = []
+            for tid in ids:
+                trial_ids = piece_ids + [tid]
+                trial_text = encoder.decode(trial_ids)
+                if piece_ids and _count(encoder, _final_unit_text({"text": trial_text})) > limit:
+                    piece_text = encoder.decode(piece_ids)
+                    out.append(
+                        {
+                            "text": piece_text,
+                            "start": unit["start"],
+                            "end": unit["end"],
+                            "tokens": _count(encoder, _final_unit_text({"text": piece_text})),
+                        }
+                    )
+                    piece_ids = [tid]
+                else:
+                    piece_ids = trial_ids
+            if piece_ids:
+                piece_text = encoder.decode(piece_ids)
+                out.append(
+                    {
+                        "text": piece_text,
+                        "start": unit["start"],
+                        "end": unit["end"],
+                        "tokens": _count(encoder, _final_unit_text({"text": piece_text})),
+                    }
+                )
+        else:
+            out.append(
+                {
+                    "text": flushed,
+                    "start": unit["start"],
+                    "end": unit["end"],
+                    "tokens": _count(encoder, _final_unit_text({"text": flushed})),
+                }
+            )
+    return out
+
+
 def chunk_document(text, *, pretok=None, overlap_sentences: int = 1, max_tokens: int | None = None, id_prefix: str = "chunk"):
     """Sentence-aligned chunks with overlap, offsets, neighbor ids, and BPE counts."""
     encoder = _pretok(pretok)
@@ -118,43 +190,22 @@ def chunk_document(text, *, pretok=None, overlap_sentences: int = 1, max_tokens:
         limit = 8
     units = []
     for unit in split_sentences(text):
-        count = _count(encoder, unit["text"])
-        if count <= limit:
-            units.append(dict(unit, tokens=count))
+        # Measure the final emitted form, not the raw sentence text alone.
+        final_tokens = _count(encoder, _final_unit_text(unit))
+        if final_tokens <= limit:
+            units.append(dict(unit, tokens=final_tokens))
             continue
-        words = unit["text"].split()
-        buf = []
-        buf_tokens = 0
-        for word in words:
-            word_tokens = _count(encoder, word)
-            if buf and buf_tokens + word_tokens > limit:
-                piece = " ".join(buf)
-                units.append(
-                    {
-                        "text": piece,
-                        "start": unit["start"],
-                        "end": unit["end"],
-                        "tokens": _count(encoder, piece),
-                    }
-                )
-                buf = [word]
-                buf_tokens = word_tokens
-            else:
-                buf.append(word)
-                buf_tokens += word_tokens
-        if buf:
-            piece = " ".join(buf)
-            units.append(
-                {
-                    "text": piece,
-                    "start": unit["start"],
-                    "end": unit["end"],
-                    "tokens": _count(encoder, piece),
-                }
-            )
+        units.extend(_split_oversized_sentence(unit, encoder, limit))
     if not units and str(text or "").strip():
         piece = str(text).strip()
-        units.append({"text": piece, "start": 0, "end": len(str(text)), "tokens": _count(encoder, piece)})
+        units.append(
+            {
+                "text": piece,
+                "start": 0,
+                "end": len(str(text)),
+                "tokens": _count(encoder, _final_unit_text({"text": piece})),
+            }
+        )
 
     groups = []
     index = 0
@@ -164,7 +215,14 @@ def chunk_document(text, *, pretok=None, overlap_sentences: int = 1, max_tokens:
         cursor = index
         while cursor < len(units):
             trial = take + [units[cursor]]
-            if take and _count(encoder, _join(trial)) > limit:
+            trial_tokens = _count(encoder, _join(trial))
+            # Always measure the final joined representation, including the first unit.
+            if trial_tokens > limit:
+                if take:
+                    break
+                # Single unit still over the limit (extreme single-word case): emit as-is.
+                take = trial
+                cursor += 1
                 break
             take = trial
             cursor += 1

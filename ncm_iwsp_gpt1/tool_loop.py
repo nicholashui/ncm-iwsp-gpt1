@@ -18,6 +18,7 @@ from ncm_iwsp_gpt1.reply_policy import (
     clarifying_question,
     is_underspecified,
     safety_decision,
+    n02_no_hardcode,
     social_act,
     social_reply,
 )
@@ -86,8 +87,14 @@ def _policy_turn(user_text: str, history_text: str) -> ToolTurn | None:
         return ToolTurn(visible=decision["reply"], refused=True)
     act = social_act(user_text)
     if act:
+        if n02_no_hardcode():
+            # Preview no-hardcode: do not finalize a canned social reply.
+            return ToolTurn(delegated_to_planner=True)
         return ToolTurn(visible=social_reply(act))
     if is_underspecified(user_text, history_text=history_text):
+        if n02_no_hardcode():
+            # Preview no-hardcode: do not finalize a canned clarifying question.
+            return ToolTurn(delegated_to_planner=True)
         return ToolTurn(visible=clarifying_question(user_text), clarifying=True)
     return None
 
@@ -102,6 +109,11 @@ def run_tool_turn(
     history_text: str = "",
 ) -> ToolTurn:
     """Run gates and, when enabled, at most three read-only tool calls."""
+    try:
+        from ncm_iwsp_gpt1.reply_provenance import note_observed_call
+        note_observed_call('run_tool_turn', user_text or '')
+    except Exception:
+        pass
     user = "" if user_text is None else str(user_text)
     history = "" if history_text is None else str(history_text)
     if safety_decision(user) is not None or social_act(user):
@@ -113,6 +125,9 @@ def run_tool_turn(
         return ToolTurn(delegated_to_planner=True)
     calc_only = needs_calculator(user) and not needs_search(user) and direct_fetch_url(user) is None
     if not calc_only and is_underspecified(user, history_text=history):
+        if n02_no_hardcode():
+            # Preview no-hardcode: do not finalize a canned clarifying question.
+            return ToolTurn(delegated_to_planner=True)
         return ToolTurn(visible=clarifying_question(user), clarifying=True)
 
     calls: list[dict] = []
@@ -207,6 +222,11 @@ def prepare_decode_turn(
     Thinking does not use this function. When both thinking and skills are
     on, the thinking path selects the skill itself.
     """
+    try:
+        from ncm_iwsp_gpt1.reply_provenance import note_observed_call
+        note_observed_call('prepare_decode_turn', user_text or '')
+    except Exception:
+        pass
     outcome = run_tool_turn(
         user_text,
         tools_enabled=tools_enabled,
@@ -216,10 +236,23 @@ def prepare_decode_turn(
         history_text=history_text,
     )
     skill = None
-    if skills_enabled and not skill_turn_blocked(outcome):
-        from ncm_iwsp_gpt1.skills import select_and_load
+    if skills_enabled and skills_dir and not skill_turn_blocked(outcome):
+        from ncm_iwsp_gpt1.skills import (
+            build_skill_catalog,
+            catalog_names,
+            load_skill_by_name,
+            match_skill_by_declared_phrase,
+        )
 
-        skill = select_and_load(user_text, skills_dir, selected_by="decode")
+        catalog = build_skill_catalog(skills_dir)
+        allowed = catalog_names(catalog)
+        phrase_hit = match_skill_by_declared_phrase(user_text, catalog)
+        if phrase_hit is not None and phrase_hit.name in allowed:
+            skill = load_skill_by_name(
+                phrase_hit.name,
+                skills_dir,
+                selected_by="decode",
+            )
     return outcome, skill
 
 
@@ -268,6 +301,9 @@ def attach_tool_splice(
     )
 
     original_decode = session._decode_ids
+    from ncm_iwsp_gpt1.reply_policy import set_n02_no_hardcode
+    planner._n02_restore_full_user = bool(getattr(session, "allow_finetune_dialogue_preview", False))
+    set_n02_no_hardcode(planner._n02_restore_full_user)
     original_reply = session.reply
     pad_id = int(session.pretok.pad_token_id)
     eos_id = int(session.pretok.eos_token_id)
@@ -316,6 +352,41 @@ def attach_tool_splice(
         }
         decoded = original_decode(level0, prefix)
         seq_len = int(decoded.shape[-1]) if hasattr(decoded, "shape") else len(decoded)
+        if skills_enabled and skills_dir and skill is None:
+            from ncm_iwsp_gpt1.splice_lm import planner_select_and_load
+            prior_skill_name = getattr(session, "n02_dialogue_skill_name", None)
+            history_turns = list(getattr(session, "history", None) or [])
+            skill, sel_meta = planner_select_and_load(
+                user_text,
+                skills_dir,
+                planner=planner,
+                planner_tok=planner_tok,
+                pretok=session.pretok,
+                eos_id=eos_id,
+                exclude_ids=exclude,
+                pad_id=pad_id,
+                selected_by="decode",
+                prior_skill_name=prior_skill_name,
+                history_turns=history_turns,
+            )
+            session.last_skill_selection = sel_meta
+            session.last_skill = {
+                "loaded": skill is not None,
+                "name": None if skill is None else skill.name,
+                "selected_by": "" if skill is None else skill.selected_by,
+                "path": "" if skill is None else skill.path,
+                "truncated": False if skill is None else bool(skill.truncated),
+                "body_chars": 0 if skill is None else len(skill.body),
+                "planned_name": sel_meta.get("planned_name"),
+                "saw_catalog": sel_meta.get("saw_catalog"),
+                "raw_replies": sel_meta.get("raw_replies"),
+                "dropped_names": sel_meta.get("dropped_names"),
+            }
+            from ncm_iwsp_gpt1.reply_policy import social_act as _social_act
+            if skill is not None and skill.name:
+                session.n02_dialogue_skill_name = skill.name
+            elif _social_act(user_text):
+                session.n02_dialogue_skill_name = None
         extra = planner_extra_from_tool(outcome, skill)
         planned = plan_post_prefix_tokens(
             prefix,
@@ -332,8 +403,63 @@ def attach_tool_splice(
             user_text=user_text,
             seq_len=seq_len,
             history_text=_history_text(session),
+            history_turns=list(getattr(session, "history", None) or []),
             **extra,
         )
+        if tools_enabled and not outcome.calls and outcome.delegated_to_planner:
+            from ncm_iwsp_gpt1.reply_policy import unsourced_citation_needs_search
+            from ncm_iwsp_gpt1.splice_lm import _decode_ids as _decode_planned
+
+            planned_text = _decode_planned(session.pretok, planned.reshape(-1).tolist())
+            history_now = _history_text(session)
+            from ncm_iwsp_gpt1.reply_policy import skill_outline_needs_search
+            from ncm_iwsp_gpt1.tools.router import draft_needs_search
+
+            skill_body_now = getattr(skill, "body", "") if skill is not None else ""
+            if (
+                draft_needs_search(user_text, planned_text)
+                or unsourced_citation_needs_search(
+                    planned_text, user_text, "", history_now
+                )
+                or skill_outline_needs_search(planned_text, user_text, skill_body_now, "")
+            ):
+                # The draft cites sources that nothing retrieved supports. Look
+                # them up with the existing search tool; its own result, including
+                # a configuration error, decides the visible reply.
+                query = build_search_query(user_text)
+                result = execute_web_search(query, search_backend, user_text=user_text)
+                calls = list(outcome.calls)
+                _record(calls, "web_search", {"query": result.get("query") or query, "num_results": 5}, result)
+                visible, evidence = visible_from_tools(user_text, calls, history_text=history_now)
+                outcome = ToolTurn(
+                    calls=calls,
+                    visible=visible,
+                    evidence_text=evidence,
+                    use_composer=True,
+                )
+                session.last_tool_trace = {
+                    "calls": outcome.calls,
+                    "delegated_to_planner": outcome.delegated_to_planner,
+                    "use_composer": outcome.use_composer,
+                }
+                planned = plan_post_prefix_tokens(
+                    prefix,
+                    pad_id,
+                    session.pretok,
+                    planner,
+                    eos_id=eos_id,
+                    exclude_ids=exclude,
+                    assistant_open_ids=open_ids,
+                    planner_tokenizer=planner_tok,
+                    user_marker=user_marker,
+                    assistant_marker=assistant_marker,
+                    system_marker=system_marker,
+                    user_text=user_text,
+                    seq_len=seq_len,
+                    history_text=history_now,
+                    history_turns=list(getattr(session, "history", None) or []),
+                    **planner_extra_from_tool(outcome, skill),
+                )
         spliced = splice_decoded_ids(
             decoded,
             prefix,
@@ -364,5 +490,10 @@ def attach_tool_splice(
     session.reply = reply_with_user
     session.splice_attached = True
     session.tools_attached = bool(tools_enabled)
+    try:
+        from ncm_iwsp_gpt1.search_recovery import set_turn_tools_permitted
+        set_turn_tools_permitted(bool(tools_enabled))
+    except Exception:
+        pass
     session.skills_attached = bool(skills_enabled)
     return session

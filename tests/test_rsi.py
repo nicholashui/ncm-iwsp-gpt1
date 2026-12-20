@@ -96,7 +96,7 @@ def test_official_path_is_unchanged_when_rsi_is_off():
     assert splice_mode(parser.parse_args(REQUIRED + ["--thinking"])) == "thinking"
     assert splice_mode(parser.parse_args(REQUIRED + ["--tools"])) == "tools"
 
-    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.1"
+    assert ncm_iwsp_gpt1.MODEL_NAME == "Model N 0.2"
     assert ncm_iwsp_gpt1.__version__ == "0.1.0"
 
 

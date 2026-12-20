@@ -1,101 +1,108 @@
-# 測試案例：技能選取規則
+# Test case: Skill selection rules
 
-本文件是給 **NCM iWSP GPT1 Tester** 的測試規格，不是已執行的結果。官方 0.1 聊天、splice10 與權重不得被這些案例改動。尚未在有完整 checkpoint 的機器上跑過 `skill_chat.sh` 生成；請勿把預期行為理解成實際模型輸出、token 數或分數。對應已合併的 [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19)（合併 `1fc681e`，2026-12-01 23:21 HKT）與 [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22)（合併 `2b4260e`，2026-12-02 07:25 HKT）。
+> **System under test (from 2026-12-09): Model N 0.2.** When running this file, load Model N 0.2. Do not load the phase-3 tokenizer / prefix-head / dialogue generator, and do not treat the frozen Model N 0.2 dialogue path as the system under test.
+>
+> - tokenizer: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-tokenizer\full-100k-fp32-finish\model-n-0.2-tokenizer\tokenizer_iwsp.pt` (SHA256 `d7b595b5eb9892e99a40cb6b52ffb25e47924b7f4cd34909d80e625ef105c339`)
+> - prefix-head: `E:\Project\ncm-iwsp-gpt1-model-n-0.2-prefix-head\prefix_level0.pt` (step 20000, SHA256 `ec40be37e4abf6d8a06d7343a9a1b1c85b572943c61428027905acb75fca1eb4`)
+> - generator: `E:\Project\ncm-iwsp-gpt1-model-n-0.2\latest.pt` (adopted, step 108000, SHA256 `5c839e5653621f052c7383495b85ffe200dc00f87aafd4cebec61256007b7c14`)
+> - Infini (only when a case needs it): `E:\Project\ncm-iwsp-gpt1-model-n-0.2-infini\latest.pt` (step 30000)
+>
+> `configs/target_phase3.yaml` is only an architecture config filename, not phase-3 weights. Recorded splice7–10 or official 0.1 scores in these files are historical and must not be rewritten. Do not modify official 0.1, `official_chat.sh`, splice10, or the frozen weights themselves. If a case still requires `MODEL_NAME` to be `Model N 0.2`, or `__version__` to be `0.1.0`, that is a source-constant check, not a redirect of the system under test back to 0.1.
 
-本檔驗證選取順序：觸發詞（較長命中優先），其次描述 distinctive 重疊，再次技能名稱；同分則取字母序最先的 name。一則提示最多載入一個 body。
+This document is a test specification for **NCM iWSP GPT1 Tester**, not executed results. Official 0.1 chat, splice10, and weights must not be changed by these cases. Live `skill_chat.sh` generation has not been run yet on a machine with a full checkpoint; do not treat expected behavior as actual model output, token counts, or scores. Corresponds to merged [PR #19](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/19) (merge `1fc681e`, 2026-12-01 23:21 HKT) and [PR #22](https://github.com/nicholashui/ncm-iwsp-gpt1/pull/22) (merge `2b4260e`, 2026-12-02 07:25 HKT).This file verifies the selection order: trigger word (longer hit first), then description, distinctive overlap, and then skill name; if they have the same score, the name that comes first in alphabetical order will be used. A prompt can load at most one body.
 
-## TC-031 較長觸發詞擊敗較短觸發詞且只載入勝者 body
+## TC-031 Longer trigger words beat shorter trigger words and only the winning body is loaded
 - Feature: selection
-- Preconditions: 已啟用 `--skills`；技能庫為本案例所述的臨時測試目錄（非官方 50 項）。無效庫必須在開啟 generator checkpoint 之前失敗。本案例為規格。
-- Input: 臨時庫含 `short-boil`（trigger: `boil`）與 `long-boil`（trigger: `boil an egg`）。使用者提示：`How do I boil an egg?`
+- Preconditions: `--skills` is enabled; the skills library is the temporary test directory described in this case (unofficial 50 items). Invalid libraries must fail before enabling generator checkpoint. This case is a specification.
+- Input: The temporary library contains `short-boil` (trigger: `boil`) and `long-boil` (trigger: `boil an egg`). User tip: `How do I boil an egg?`
 - Expected skill loaded: long-boil
-- Expected behavior: 選取先比觸發詞。較長命中觸發詞獲勝，只讀取 `long-boil` 的 body，不得讀取或拼接 `short-boil` 正文。
-- Pass criteria: 載入名稱為 `long-boil`；body 讀取探測只看到該技能。
+- Expected behavior: Select the trigger word first. The longer hit trigger word wins, only the body of `long-boil` is read, and the body of `short-boil` is not allowed to be read or spliced.
+- Pass criteria: Loading name is `long-boil`; body read probe only sees this skill.
 
-## TC-032 官方庫以最長命中觸發詞選取 pdf
+## TC-032 The official library uses the longest hit trigger word to select pdf
 - Feature: selection
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Walk me through how to merge pdf files and then ocr pdf the scanned pages.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User tip: `Walk me through how to merge pdf files and then ocr pdf the scanned pages.`
 - Expected skill loaded: pdf
-- Expected behavior: 提示含 `merge pdf` 與 `ocr pdf` 等 `pdf` 觸發詞，且不含其他官方技能的更長觸發詞，應只載入 `pdf`。
-- Pass criteria: 載入 `pdf`；只讀 `skills/pdf/SKILL.md` body。
+- Expected behavior: Tip: `pdf` trigger words such as `merge pdf` and `ocr pdf`, but not longer trigger words of other official skills, should only load `pdf`.
+- Pass criteria: Load `pdf`; read only `skills/pdf/SKILL.md` body.
 
-## TC-033 無觸發詞但描述有足夠 distinctive 重疊時載入該技能
+## TC-033 There is no trigger word but the description is distinctive enough to load the skill when it overlaps.
 - Feature: selection
-- Preconditions: 已啟用 `--skills`；技能庫為本案例所述的臨時測試目錄（非官方 50 項）。無效庫必須在開啟 generator checkpoint 之前失敗。本案例為規格。
-- Input: 臨時庫含 `timezone-format`（無 triggers，description 為 `Format timezone answers for clock questions.`）與 `other-topic`（trigger: `paint a fence`）。使用者提示：`Which timezone answers those clock questions?`
+- Preconditions: `--skills` is enabled; the skills library is the temporary test directory described in this case (unofficial 50 items). Invalid libraries must fail before enabling generator checkpoint. This case is a specification.
+- Input: The temporary library contains `timezone-format` (no triggers, description is `Format timezone answers for clock questions.`) and `other-topic` (trigger: `paint a fence`). User tip: `Which timezone answers those clock questions?`
 - Expected skill loaded: timezone-format
-- Expected behavior: 選取在觸發詞之後使用描述重疊：至少兩個長度 ≥5 且非停用詞的描述詞以整詞出現在提示中。此提示應載入 `timezone-format`，不載入 `other-topic`。
-- Pass criteria: 載入 `timezone-format`；只讀該 body。
+- Expected behavior: Select Use description overlap after trigger words: at least two descriptors of length ≥5 that are not stop words appear in the prompt as whole words. This prompt should load `timezone-format` and not `other-topic`.
+- Pass criteria: Load `timezone-format`; read only the body.
 
-## TC-034 僅技能名稱（連字號改空白）命中時可載入
+## TC-034 Only the skill name (hyphenated to blank) can be loaded when hit
 - Feature: selection
-- Preconditions: 已啟用 `--skills`；技能庫為本案例所述的臨時測試目錄（非官方 50 項）。無效庫必須在開啟 generator checkpoint 之前失敗。本案例為規格。
-- Input: 臨時庫含 `thinking-model` 的一份最小合法技能（可省略 triggers，description 使用與提示無足夠重疊的中性文字，例如 `Short helper notes.`），以及另一個不相關技能。使用者提示：`Please apply the thinking model notes to this outline.`
+- Preconditions: `--skills` is enabled; the skills library is the temporary test directory described in this case (unofficial 50 items). Invalid libraries must fail before enabling generator checkpoint. This case is a specification.
+- Input: The temporary library contains a minimum legal skill for `thinking-model` (triggers can be omitted, description uses neutral text that does not overlap enough with the prompt, such as `Short helper notes.`), and another unrelated skill. User tip: `Please apply the thinking model notes to this outline.`
 - Expected skill loaded: thinking-model
-- Expected behavior: 名稱比對是第三順位：把 slug 的連字號換成空白後，若該片語出現在正規化提示中，名稱分為 1。在沒有觸發詞、描述分又為 0 時，應載入該名稱的技能。注意：不要使用官方庫做本案例，以免官方 `thinking-model` 的描述詞造成額外分數或與其他官方技能糾纏。
-- Pass criteria: 載入 `thinking-model`；只讀該臨時 body。
+- Expected behavior: The name comparison is the third order: after changing the hyphen of slug to a blank, if the phrase appears in the normalized prompt, the name is divided into 1. When there is no trigger word and the description score is 0, the skill with that name should be loaded. Note: Do not use the official library for this case, to avoid the official `thinking-model` descriptor causing extra points or getting entangled with other official skills.
+- Pass criteria: Load `thinking-model`; read only this temporary body.
 
-## TC-035 觸發同分時載入字母序最先的 name
+## TC-035 Trigger simultaneous loading of the name with the first name in alphabetical order
 - Feature: selection
-- Preconditions: 已啟用 `--skills`；技能庫為本案例所述的臨時測試目錄（非官方 50 項）。無效庫必須在開啟 generator checkpoint 之前失敗。本案例為規格。
-- Input: 臨時庫含 `zeta` 與 `alpha`，兩者 trigger 皆為 `shared phrase`。使用者提示：`Please use the shared phrase today.`
+- Preconditions: `--skills` is enabled; the skills library is the temporary test directory described in this case (unofficial 50 items). Invalid libraries must fail before enabling generator checkpoint. This case is a specification.
+- Input: The temporary library contains `zeta` and `alpha`, both triggers are `shared phrase`. User tip: `Please use the shared phrase today.`
 - Expected skill loaded: alpha
-- Expected behavior: 最高分相同時只保留一個技能，且是字母序最先的 `name`。必須載入 `alpha`，不得載入 `zeta`，也不得同時載入兩個 body。
-- Pass criteria: 載入 `alpha`；body 讀取探測只看到 `alpha`。
+- Expected behavior: When the highest scores are the same, only one skill will be retained, and it is the `name` that comes first in alphabetical order. `alpha` must be loaded, `zeta` must not be loaded, and both bodies must not be loaded at the same time.
+- Pass criteria: Loading `alpha`; body read probe only sees `alpha`.
 
-## TC-036 完全無命中則不載入任何 body
+## TC-036 If there is no hit at all, no body will be loaded.
 - Feature: selection
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Hello there, just testing a plain greeting sentence without skill terms.`（在非停止條件的純選取 API `select_and_load` 上執行；若走完整 thinking 路徑，短問候可能先被停止條件攔截，結論同樣是不載入。）
-- Expected skill loaded: 無
-- Expected behavior: 沒有觸發詞、不足的描述重疊、也沒有技能名片語時，選取結果為空，且不得讀取任何 `SKILL.md` body。
-- Pass criteria: `select_and_load` 回傳 `None`；body 讀取次數為 0。
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User tip: `Hello there, just testing a plain greeting sentence without skill terms.` (Executed on the non-stop-condition pure selection API `select_and_load`; if you take the complete thinking path, the short greeting may be intercepted by the stop condition first, and the conclusion is also not loaded.)
+- Expected skill loaded: none
+- Expected behavior: When there is no trigger word, insufficient description overlap, and no skill name phrase, the selection result will be empty, and no `SKILL.md` body shall be read.
+- Pass criteria: `select_and_load` returns `None`; the number of body reads is 0.
 
-## TC-037 觸發比對忽略大小寫並正規化空白
+## TC-037 Trigger comparison ignores case and normalizes whitespace
 - Feature: selection
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Please MERGE   PDF   files for me.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User tip: `Please MERGE PDF files for me.`
 - Expected skill loaded: pdf
-- Expected behavior: 提示會被折成小寫並把連續空白收成單空白，因此 `MERGE   PDF` 仍命中觸發詞 `merge pdf`，應載入 `pdf`。
-- Pass criteria: 載入 `pdf`。
+- Expected behavior: The prompt is folded to lowercase and consecutive whitespaces are collapsed into single whitespaces, so `MERGE PDF` still hits the trigger word `merge pdf` and `pdf` should be loaded.
+- Pass criteria: Load `pdf`.
 
-## TC-038 同一則提示只載入一個技能 body
+## TC-038 The same prompt only loads one skill body
 - Feature: selection
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`I need algorithm design help, but specifically a fenwick tree for prefix sums.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User tip: `I need algorithm design help, but specifically a fenwick tree for prefix sums.`
 - Expected skill loaded: algorithms
-- Expected behavior: 提示同時含 `algorithms` 的 `algorithm design`（長度 16）與 `advanced-data-structures` 的 `fenwick tree`（長度 12）。選取以最長命中觸發詞為先，因此只載入 `algorithms` 的一份 body，不得同時讀取或拼接 `advanced-data-structures`。
-- Pass criteria: 只載入一個技能，名稱為 `algorithms`；不得把 `advanced-data-structures` 的 body 一併讀入。
+- Expected behavior: The prompt contains both `algorithm design` (length 16) of `algorithms` and `fenwick tree` (length 12) of `advanced-data-structures`. The longest hit trigger word is selected first, so only one body of `algorithms` is loaded, and `advanced-data-structures` must not be read or spliced ​​at the same time.
+- Pass criteria: Only load one skill named `algorithms`; the body of `advanced-data-structures` must not be read in at the same time.
 
-## TC-039 描述重疊少於兩個合格詞時描述分為零
+## TC-039 A description is scored as zero if it overlaps less than two qualifying words.
 - Feature: selection
-- Preconditions: 已啟用 `--skills`；技能庫為本案例所述的臨時測試目錄（非官方 50 項）。無效庫必須在開啟 generator checkpoint 之前失敗。本案例為規格。
-- Input: 臨時庫只有一個無 triggers 的技能，description 含多個合格詞，但使用者提示只重疊其中一個合格詞（例如 description 含 `timezone` 與 `answers` 與 `clock`，提示只有 `clock` 這一個合格詞）。使用者提示：`Tell me about clock.`
-- Expected skill loaded: 無
-- Expected behavior: 描述分只有在至少兩個合格詞命中時才非零。單一詞不得導致載入。名稱若未出現，結果應為「無」，且不讀 body。
-- Pass criteria: 選取為空；沒有 body 被讀取。
+- Preconditions: `--skills` is enabled; the skills library is the temporary test directory described in this case (unofficial 50 items). Invalid libraries must fail before enabling generator checkpoint. This case is a specification.
+- Input: The temporary library has only one skill without triggers. The description contains multiple qualifying words, but the user prompt only overlaps one of the qualifying words (for example, the description contains `timezone`, `answers` and `clock`, but the prompt only has one qualifying word `clock`). User tip: `Tell me about clock.`
+- Expected skill loaded: none
+- Expected behavior: The description score is non-zero only if at least two qualifying words are hits. A single word may not cause loading. If the name does not appear, the result should be "None" and the body will not be read.
+- Pass criteria: The selection is empty; no body is read.
 
-## TC-040 觸發詞優先於描述重疊與名稱
+## TC-040 Trigger words take precedence over description overlaps and names
 - Feature: selection
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Please do a placebo test on this already estimated policy effect.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User tip: `Please do a placebo test on this already estimated policy effect.`
 - Expected skill loaded: causal-refutation-and-sensitivity
-- Expected behavior: 即使提示可能與其他因果技能的描述詞（例如 effect、policy）有重疊，命中的觸發詞 `placebo test` 應優先，載入 `causal-refutation-and-sensitivity`，只載入該 body。
-- Pass criteria: 載入 `causal-refutation-and-sensitivity`。
+- Expected behavior: Even though hints may overlap with other causal skill descriptors (e.g. effect, policy), the hit trigger `placebo test` should take precedence, loading `causal-refutation-and-sensitivity`, and only that body.
+- Pass criteria: Load `causal-refutation-and-sensitivity`.
 
-## TC-041 空提示或只含空白時不選技能
+## TC-041 Do not select skills when the prompt is empty or contains only blank spaces.
 - Feature: selection
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`     `（只含空白）。呼叫 `select_and_load`。
-- Expected skill loaded: 無
-- Expected behavior: 正規化後若為空字串，選取必須回傳 `None`，不得讀 body。
-- Pass criteria: 結果為空；沒有 `SKILL.md` body 被讀取。
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User tip: ` ` (blank only). Call `select_and_load`.
+- Expected skill loaded: none
+- Expected behavior: If it is an empty string after normalization, the selection must return `None` and the body must not be read.
+- Pass criteria: The result is empty; no `SKILL.md` body was read.
 
-## TC-042 官方庫以最長觸發詞區分 portable 技能
+## TC-042 The official library distinguishes portable skills based on the longest trigger word
 - Feature: selection
-- Preconditions: 已啟用 `--skills`；技能庫為官方 repo-root `skills/`（50 項，與箱上 `/workspace/ncm-n02-skills-migration/skills/` 相同）。`--thinking` 與 `--tools` 除非本案例另述，否則關閉。本案例為規格，不是已跑過的生成結果。
-- Input: 使用者提示：`Walk me through how to design a distinctive interface with typography and layout.`
+- Preconditions: `--skills` enabled; skill library is the official repo-root `skills/` (50 items, same as box path `/workspace/ncm-n02-skills-migration/skills/`). `--thinking` and `--tools` are off unless this case says otherwise. This case is a specification, not a previously run generation result.
+- Input: User tip: `Walk me through how to design a distinctive interface with typography and layout.`
 - Expected skill loaded: frontend-design
-- Expected behavior: 此提示含 `typography and layout` 與 `distinctive interface`，不應因「介面」主題而載入 `dataviz` 或 `web-gui-tester`。只載入 `frontend-design`。
-- Pass criteria: 載入 `frontend-design`；未讀其他 portable 技能 body。
+- Expected behavior: This hint contains `typography and layout` and `distinctive interface`, `dataviz` or `web-gui-tester` should not be loaded for the "interface" theme. Only load `frontend-design`.
+- Pass criteria: Loading `frontend-design`; unread other portable skills body.

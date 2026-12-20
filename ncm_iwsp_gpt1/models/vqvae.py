@@ -24,7 +24,8 @@ class Encoder(nn.Module):
         self.drop = nn.Dropout(float(dropout))
 
     def forward(self, token_ids):
-        positions = torch.arange(token_ids.size(1), device=token_ids.device)
+        batch, length = token_ids.shape
+        positions = torch.arange(length, device=token_ids.device).view(1, length).expand(batch, length)
         return self.drop(self.wte(token_ids) + self.wpe(positions))
 
 

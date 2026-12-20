@@ -16,6 +16,7 @@ _FORBIDDEN = (
     "prefix-head",
     "packed_windows",
     "tokenizer.pt",
+    "tokenizer_iwsp",
     "model.safetensors",
     "planners",
 )
@@ -29,7 +30,11 @@ def _forbidden(path: Path) -> bool:
     lowered = str(path).replace("\\", "/").lower()
     if any(marker in lowered for marker in _FORBIDDEN):
         return True
-    names = ("model.safetensors", "pytorch_model.bin", "packed_windows.pt", "tokenizer.pt")
+    # Model N 0.2 uses tokenizer_iwsp.pt; tokenizer.pt is not a substring of that name.
+    name_l = path.name.lower()
+    if "tokenizer" in name_l and name_l.endswith(".pt"):
+        return True
+    names = ("model.safetensors", "pytorch_model.bin", "packed_windows.pt", "tokenizer.pt", "tokenizer_iwsp.pt", "latest.pt")
     if path.name in names:
         return True
     if path.exists():

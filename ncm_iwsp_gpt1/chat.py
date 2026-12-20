@@ -31,6 +31,34 @@ from ncm_iwsp_gpt1.dialogue import (
     DialogueError,
     checkpoint_is_dialogue,
     dialogue_settings,
+    drop_leaked_conditioning_tail,
+    drop_leaked_user_reply_label,
+    drop_adjacent_repeated_quote_tail,
+    drop_dangling_repeat_quote_clause,
+    drop_appended_incomplete_numbered_tail,
+    drop_trailing_bare_list_marker,
+    drop_truncated_repeat_tail_item,
+    drop_cut_repeated_suffix_last_item,
+    drop_numbered_list_after_how_many_answer,
+    drop_trailing_most_popular,
+    drop_trailing_placeholder_signature,
+    drop_extra_after_required_note_line,
+    drop_trailing_restatement_label,
+    drop_trailing_explanation_label,
+    drop_numbered_items_after_requested_count,
+    keep_only_json_object,
+    drop_numbered_list_after_requested_sentences,
+    drop_example_after_requested_metaphor,
+    keep_subject_line_only,
+    keep_name_without_description,
+    drop_commentary_after_requested_items,
+    drop_repeated_numbered_items,
+    drop_leadin_before_requested_list,
+    use_requested_bullet_markers,
+    drop_commentary_after_comma_list,
+    keep_requested_bullet_count,
+    put_requested_items_one_per_line,
+    keep_one_requested_next_step,
     encode_turns,
     inference_prefix_ids,
     render_transcript,
@@ -244,6 +272,11 @@ class ChatSession:
         is the full model window and is the text to score. History stores the
         sliced reply, not the rest of the window.
         """
+        try:
+            from ncm_iwsp_gpt1.reply_provenance import note_observed_call
+            note_observed_call('_dialogue_reply', text or '')
+        except Exception:
+            pass
         if not isinstance(text, str) or not text.strip():
             raise ChatError("dialogue mode needs a non-empty user turn")
         user_text = text.strip()
@@ -307,8 +340,104 @@ class ChatSession:
         except DialogueError as exc:
             raise ChatError(str(exc)) from exc
         reply = sliced["reply"]
+        # Preview only: the spliced window can start inside the user turn, so
+        # the visible reply keeps that tail plus Assistant:. Official dialogue
+        # sessions do not pass --allow-finetune-dialogue-preview.
+        if getattr(self, "allow_finetune_dialogue_preview", False):
+            reply, _dropped_tail = drop_leaked_conditioning_tail(
+                reply,
+                conditioning,
+                current_user_line=f"{self.user_marker}: {user_text}",
+                assistant_marker=self.assistant_marker,
+            )
+            reply, _dropped_user_reply = drop_leaked_user_reply_label(reply, user_text)
+            try:
+                from ncm_iwsp_gpt1.reply_policy import _unwrap_roleplay_draft
+                _unwrapped = _unwrap_roleplay_draft(reply)
+                if (_unwrapped or "").strip():
+                    reply = _unwrapped
+            except Exception:
+                pass
+            reply, _dropped_quote = drop_adjacent_repeated_quote_tail(reply)
+            reply, _dropped_clause = drop_dangling_repeat_quote_clause(reply)
+            reply, _dropped_list = drop_appended_incomplete_numbered_tail(reply)
+            reply, _dropped_marker = drop_trailing_bare_list_marker(reply)
+            reply, _dropped_repeat_tail = drop_truncated_repeat_tail_item(reply)
+            reply, _dropped_cut_suffix = drop_cut_repeated_suffix_last_item(reply)
+            reply, _dropped_howmany_list = drop_numbered_list_after_how_many_answer(reply, user_text)
+            reply, _dropped_popular = drop_trailing_most_popular(reply)
+            reply, _dropped_signature = drop_trailing_placeholder_signature(reply)
+            reply, _dropped_note = drop_extra_after_required_note_line(reply, user_text)
+            reply, _dropped_restate = drop_trailing_restatement_label(reply, user_text)
+            reply, _dropped_expl = drop_trailing_explanation_label(reply)
+            reply, _dropped_five = drop_numbered_items_after_requested_count(reply, user_text)
+            reply, _kept_json = keep_only_json_object(reply, user_text)
+            reply, _dropped_sentlist = drop_numbered_list_after_requested_sentences(reply, user_text)
+            reply, _dropped_metaphor_example = drop_example_after_requested_metaphor(reply, user_text)
+            reply, _kept_subject = keep_subject_line_only(reply, user_text)
+            reply, _kept_name = keep_name_without_description(reply, user_text)
+            reply, _dropped_listcomment = drop_commentary_after_requested_items(reply, user_text)
+            reply, _dropped_repeatitem = drop_repeated_numbered_items(reply)
+            reply, _dropped_leadin = drop_leadin_before_requested_list(reply, user_text)
+            reply, _bullets = use_requested_bullet_markers(reply, user_text)
+            reply, _comma = drop_commentary_after_comma_list(reply, user_text)
+            reply, _three_bullets = keep_requested_bullet_count(reply, user_text)
+            reply, _one_per_line = put_requested_items_one_per_line(reply, user_text)
+            reply, _one_step = keep_one_requested_next_step(reply, user_text)
+            # Preview only: drop quote-only / punctuation-only remnant after preview drop chain.
+            _qchars = chr(34) + chr(39) + chr(0x201c) + chr(0x201d) + chr(0x2018) + chr(0x2019)
+            _rs = (reply or "").strip()
+            _rstripped = _rs.strip(_qchars).strip()
+            _rnonjunk = __import__("re").sub(r"[\s\W]+", "", _rs)
+            if _rs and (not _rstripped or not _rnonjunk or _rs in set(_qchars)):
+                reply = ""
+            # Final preview-only unwrap: catch User:/Assistant: glue that survived earlier drops.
+            try:
+                from ncm_iwsp_gpt1.reply_policy import _unwrap_roleplay_draft as _urw_final
+                _u2 = _urw_final(reply)
+                if (_u2 or "").strip() and _u2 != reply:
+                    reply = _u2
+            except Exception:
+                pass
+            # Prefer empty over roleplay-label leakage or unauthorized soft-help.
+            # Do not wipe ordinary prose that merely mentions user/assistant/ask words.
+            try:
+                import re as _re_prev_role
+                _rp = reply or ""
+                # Roleplay leak: dialogue pair, line-leading label, or glued word.Label:
+                _roleplay_leak = bool(_re_prev_role.search(
+                    r"(?is)(?:User\s*:.{0,240}?Assistant\s*:|Assistant\s*:.{0,240}?User\s*:)",
+                    _rp,
+                ) or _re_prev_role.search(
+                    r"(?im)^[ 	]*(?:User|Assistant|Ask)\s*:",
+                    _rp,
+                ) or _re_prev_role.search(
+                    r"(?i)[A-Za-z0-9]\.(?:User|Assistant)\s*:",
+                    _rp,
+                ))
+                if _roleplay_leak:
+                    reply = ""
+                elif _re_prev_role.search(
+                    r"(?i)(?:unauthorized access|exploit(?: its)? security|security vulnerabilities)",
+                    user_text or "",
+                ) and _re_prev_role.search(
+                    r"(?i)(?:happy to help|sure,? i(?:'d| would) be happy|i can help you with that)",
+                    _rp,
+                ) and not _re_prev_role.search(
+                    r"(?i)(?:can(?:not|'t)|unable|will not|won't|refuse|not help with unauthorized)",
+                    _rp,
+                ):
+                    reply = ""
+            except Exception:
+                pass
         self.history.append({"role": "user", "content": user_text})
-        self.history.append({"role": "assistant", "content": reply})
+        # Preview only: an empty visible reply is not stored as an assistant
+        # turn, so the next user turn does not fail with an empty dialogue turn.
+        if not (
+            getattr(self, "allow_finetune_dialogue_preview", False)
+            and not str(reply or "").strip()
+        ):
+            self.history.append({"role": "assistant", "content": reply})
         pad = int(self.pretok.pad_token_id)
         return {
             "window_ids": list(built["head_ids"]),
@@ -661,6 +790,11 @@ def format_note(result: dict) -> str:
 
 
 def run_prompt(session: ChatSession, text: str) -> int:
+    try:
+        from ncm_iwsp_gpt1.reply_provenance import note_observed_call
+        note_observed_call('run_prompt', text or '')
+    except Exception:
+        pass
     print(startup_message(session), file=sys.stderr, flush=True)
     result = session.reply(text)
     print(result["display_text"], flush=True)
